@@ -1,0 +1,35 @@
+<div class="status-indicator @GetStatusClass()">
+    <div class="status-dot @GetDotClass()"></div>
+    <div class="status-info">
+        <span class="status-label">@GetStatusLabel()</span>
+        @if (!string.IsNullOrEmpty(ErrorMessage))
+        {
+            <small class="text-danger d-block">@ErrorMessage</small>
+        }
+    </div>
+    <div class="status-actions">
+        @if (IsActive)
+        {
+            <button class="btn btn-sm btn-outline-warning" @onclick="OnStop">
+                <i class="bi bi-stop-circle"></i> Stop
+            </button>
+        }
+        <button class="btn btn-sm btn-outline-success" @onclick="OnSearchNow" disabled="@(!IsActive)">
+            <i class="bi bi-search"></i> Search Now
+        </button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool IsActive { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback OnSearchNowClicked { get; set; }
+    [Parameter] public EventCallback OnStopClicked { get; set; }
+
+    private string GetStatusClass() => IsActive ? "active" : "inactive";
+    private string GetDotClass() => IsActive ? "dot-active" : "dot-inactive";
+    private string GetStatusLabel() => IsActive ? "Agent Active" : "Agent Stopped";
+
+    private async Task OnSearchNow() => await OnSearchNowClicked.InvokeAsync();
+    private async Task OnStop() => await OnStopClicked.InvokeAsync();
+}

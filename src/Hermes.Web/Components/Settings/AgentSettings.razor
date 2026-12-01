@@ -1,0 +1,123 @@
+@using Hermes.Core.Entities
+@using Hermes.Core.Interfaces
+@inject IAgentOrchestrator Orchestrator
+@inject IJSRuntime JS
+
+<div class="settings-panel">
+    <h5><i class="bi bi-gear"></i> Agent Configuration</h5>
+
+    <EditForm Model="@_config" OnValidSubmit="SaveSettings">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-3">
+            <label class="form-label">Search Parameters</label>
+            <InputTextArea @bind-value="_config.SearchParameters" class="form-control" rows="3"
+                           placeholder="e.g., Latest AI news, stock market trends..." />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Cron Schedule</label>
+            <InputText @bind-value="_config.CronSchedule" class="form-control"
+                       placeholder="0 */4 * * *" />
+            <small class="text-muted">Standard cron expression. Default: every 4 hours.</small>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">OpenRouter API Key</label>
+            <InputText @bind-value="_config.OpenRouterApiKey" class="form-control" type="password"
+                       placeholder="sk-or-..." />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Model</label>
+            <InputText @bind-value="_config.OpenRouterModel" class="form-control"
+                       placeholder="openai/gpt-4o" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">System Prompt (SOUL.md)</label>
+            <InputTextArea @bind-value="_config.SoulContent" class="form-control" rows="6"
+                           placeholder="You are a helpful research assistant..." />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@_isSaving">
+            @if (_isSaving)
+            {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+            }
+            Save Configuration
+        </button>
+    </EditForm>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert @(_isError ? "alert-danger" : "alert-success") mt-3">
+            @_message
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid UserId { get; set; }
+
+    private AgentConfig _config = new();
+    private bool _isSaving;
+    private string? _message;
+    private bool _isError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Load existing config if available
+        _config = new AgentConfig
+        {
+            SearchParameters = "",
+            CronSchedule = "0 */4 * * *",
+            OpenRouterApiKey = "",
+            OpenRouterModel = "openai/gpt-4o",
+            SoulContent = "You are a helpful research assistant. Search the web for relevant information and provide concise, accurate summaries."
+        };
+    }
+
+    private async Task SaveSettings()
+    {
+        _isSaving = true;
+        _message = null;
+
+        try
+        {
+            var profile = new AgentProfile
+            {
+                UserId = UserId,
+                SoulContent = _config.SoulContent,
+                CronSchedule = _config.CronSchedule,
+                SearchParameters = _config.SearchParameters,
+                OpenRouterApiKey = _config.OpenRouterApiKey,
+                OpenRouterModel = _config.OpenRouterModel,
+                IsActive = true
+            };
+
+            await Orchestrator.RegisterAgentAsync(profile);
+            _message = "Configuration saved successfully!";
+            _isError = false;
+        }
+        catch (Exception ex)
+        {
+            _message = $"Error: {ex.Message}";
+            _isError = true;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private class AgentConfig
+    {
+        public string SearchParameters { get; set; } = "";
+        public string CronSchedule { get; set; } = "0 */4 * * *";
+        public string OpenRouterApiKey { get; set; } = "";
+        public string OpenRouterModel { get; set; } = "openai/gpt-4o";
+        public string SoulContent { get; set; } = "";
+    }
+}

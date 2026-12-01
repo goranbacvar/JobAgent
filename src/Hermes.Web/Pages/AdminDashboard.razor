@@ -1,0 +1,358 @@
+@page "/admin"
+@using System.Web
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Admin Dashboard — Job Agent</PageTitle>
+
+<div class="admin-page container-fluid py-3">
+    @if (_error)
+    {
+        <div class="alert alert-danger">
+            <i class="bi bi-shield-exclamation me-2"></i>Access denied or failed to load. <a href="/profile-creation">Go back</a>.
+        </div>
+    }
+    else if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" style="width:3rem;height:3rem;" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-3 text-muted">Loading admin dashboard...</p>
+        </div>
+    }
+    else
+    {
+        <!-- Header -->
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h3 class="mb-1"><i class="bi bi-shield-check me-2"></i>Admin Dashboard</h3>
+                <p class="text-muted mb-0">System-wide oversight &amp; analytics</p>
+            </div>
+            <button class="btn btn-outline-danger btn-sm" @onclick="Logout">
+                <i class="bi bi-box-arrow-right me-1"></i> Logout
+            </button>
+        </div>
+
+        <!-- Overview Cards -->
+        <div class="row g-3 mb-4">
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body d-flex align-items-center gap-3 p-3">
+                        <div class="rounded-3 p-3" style="background:linear-gradient(135deg,#667eea,#764ba2);">
+                            <i class="bi bi-people-fill text-white fs-4"></i>
+                        </div>
+                        <div>
+                            <div class="fs-3 fw-bold">@(_overview?.totalUsers ?? 0)</div>
+                            <div class="text-muted small">Total Users</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body d-flex align-items-center gap-3 p-3">
+                        <div class="rounded-3 p-3" style="background:linear-gradient(135deg,#f093fb,#f5576c);">
+                            <i class="bi bi-briefcase-fill text-white fs-4"></i>
+                        </div>
+                        <div>
+                            <div class="fs-3 fw-bold">@(_overview?.totalJobs ?? 0)</div>
+                            <div class="text-muted small">Total Jobs</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body d-flex align-items-center gap-3 p-3">
+                        <div class="rounded-3 p-3" style="background:linear-gradient(135deg,#4facfe,#00f2fe);">
+                            <i class="bi bi-robot text-white fs-4"></i>
+                        </div>
+                        <div>
+                            <div class="fs-3 fw-bold">@(_overview?.activeAgents ?? 0)</div>
+                            <div class="text-muted small">Active Agents</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body d-flex align-items-center gap-3 p-3">
+                        <div class="rounded-3 p-3" style="background:linear-gradient(135deg,#43e97b,#38f9d7);">
+                            <i class="bi bi-search-heart text-white fs-4"></i>
+                        </div>
+                        <div>
+                            <div class="fs-3 fw-bold">@(_overview?.totalSearches ?? 0)</div>
+                            <div class="text-muted small">Total Searches</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Most Active User -->
+        @if (_mostActiveUser != null)
+        {
+            <div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
+                <div class="card-body p-4" style="background:linear-gradient(135deg,#1a1a2e,#16213e);color:#fff;">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="rounded-circle p-3" style="background:rgba(255,215,0,0.2);border:2px solid gold;">
+                                <i class="bi bi-trophy-fill text-warning fs-3"></i>
+                            </div>
+                            <div>
+                                <small class="text-uppercase" style="letter-spacing:2px;opacity:0.7;">Most Active User</small>
+                                <h4 class="mb-1">@_mostActiveUser.DisplayName</h4>
+                                <div class="d-flex gap-3 mt-1">
+                                    <span><i class="bi bi-envelope me-1"></i>@_mostActiveUser.Email</span>
+                                    <span><i class="bi bi-briefcase me-1"></i>@_mostActiveUser.TotalJobs jobs</span>
+                                    <span><i class="bi bi-speedometer2 me-1"></i>@_mostActiveUser.JobsPerDay / day</span>
+                                </div>
+                            </div>
+                        </div>
+                        <i class="bi bi-star-fill text-warning fs-1" style="opacity:0.3;"></i>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- Job Trend -->
+        <div class="card border-0 shadow-sm rounded-4 mb-4">
+            <div class="card-header bg-transparent border-0 pt-3 px-4">
+                <h5 class="mb-0"><i class="bi bi-graph-up me-2"></i>Jobs Found (Last 7 Days)</h5>
+            </div>
+            <div class="card-body px-4 pb-4">
+                <div class="d-flex align-items-end gap-2" style="height:120px;">
+                    @if (_jobTrend != null)
+                    {
+                        var maxVal = _jobTrend.Any() ? _jobTrend.Max(t => t.count) : 1;
+                        if (maxVal == 0) maxVal = 1;
+                        foreach (var item in _jobTrend)
+                        {
+                            var pct = (double)item.count / maxVal * 100;
+                            <div class="d-flex flex-column align-items-center flex-fill">
+                                <span class="small fw-bold mb-1">@item.count</span>
+                                <div class="w-100 rounded-top" style="height:@(Math.Max(pct, 4))px;background:linear-gradient(180deg,#667eea,#764ba2);transition:height 0.3s;"></div>
+                                <span class="small text-muted mt-1" style="font-size:0.65rem;">@item.date</span>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Per-User Table -->
+        <div class="card border-0 shadow-sm rounded-4">
+            <div class="card-header bg-transparent border-0 pt-3 px-4 d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="bi bi-table me-2"></i>User Statistics</h5>
+                <button class="btn btn-primary btn-sm rounded-pill px-3" @onclick="Refresh">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                </button>
+            </div>
+            <div class="card-body px-0 pb-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-4">User</th>
+                                <th>Role</th>
+                                <th class="text-center">Found</th>
+                                <th class="text-center">Applied</th>
+                                <th class="text-center">Interview</th>
+                                <th class="text-center">Offer</th>
+                                <th class="text-center">Total</th>
+                                <th>Last Job</th>
+                                <th class="text-center">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var u in _userStats ?? new())
+                            {
+                                <tr>
+                                    <td class="ps-4">
+                                        <div class="fw-semibold">@u.DisplayName</div>
+                                        <div class="small text-muted">@u.Email</div>
+                                    </td>
+                                    <td>
+                                        @if (u.Role == "admin")
+                                        {
+                                            <span class="badge bg-warning text-dark rounded-pill"><i class="bi bi-shield me-1"></i>Admin</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary rounded-pill">User</span>
+                                        }
+                                    </td>
+                                    <td class="text-center"><span class="badge bg-primary rounded-pill">@u.FoundJobs</span></td>
+                                    <td class="text-center"><span class="badge bg-info rounded-pill">@u.AppliedJobs</span></td>
+                                    <td class="text-center"><span class="badge bg-warning text-dark rounded-pill">@u.InterviewJobs</span></td>
+                                    <td class="text-center"><span class="badge bg-success rounded-pill">@u.OfferJobs</span></td>
+                                    <td class="text-center fw-bold">@u.TotalJobs</td>
+                                    <td class="small text-muted">
+                                        @(u.LastJobFoundAt.HasValue ? u.LastJobFoundAt.Value.ToLocalTime().ToString("MMM dd, HH:mm") : "—")
+                                    </td>
+                                    <td class="text-center">
+                                        <button class="btn btn-outline-primary btn-sm rounded-pill"
+                                                @onclick="() => TriggerSearch(u.UserId)"
+                                                disabled="@_triggeringUserId.HasValue">
+                                            @if (_triggeringUserId == u.UserId)
+                                            {
+                                                <span class="spinner-border spinner-border-sm"></span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-search"></i>
+                                            }
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (_userStats is null || _userStats.Count == 0)
+                {
+                    <div class="text-center py-5 text-muted">
+                        <i class="bi bi-inbox fs-1 d-block mb-2"></i>
+                        No users found
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .admin-page .card {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .admin-page .card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 25px rgba(0,0,0,0.1) !important;
+    }
+    .admin-page .table th {
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+</style>
+
+@code {
+    private bool _loading = true;
+    private bool _error;
+    private AdminOverview? _overview;
+    private MostActiveUser? _mostActiveUser;
+    private List<UserStatRow>? _userStats;
+    private List<TrendPoint>? _jobTrend;
+    private Guid? _triggeringUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadStats();
+    }
+
+    private async Task LoadStats()
+    {
+        _loading = true;
+        _error = false;
+        try
+        {
+            var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+            var qs = HttpUtility.ParseQueryString(uri.Query);
+            var userId = qs.Get("userId") ?? "";
+            var baseUrl = Navigation.BaseUri.TrimEnd('/');
+            // Pass userId as query param so the API can verify admin status
+            // even when the auth cookie isn't set yet.
+            var stats = await Http.GetFromJsonAsync<AdminStatsResponse>(
+                string.IsNullOrEmpty(userId)
+                    ? $"{baseUrl}/api/admin/stats"
+                    : $"{baseUrl}/api/admin/stats?userId={userId}");
+            if (stats is null) { _error = true; return; }
+            _overview = stats.overview;
+            _mostActiveUser = stats.mostActiveUser;
+            _userStats = stats.userStats;
+            _jobTrend = stats.jobTrend;
+        }
+        catch
+        {
+            _error = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task TriggerSearch(Guid userId)
+    {
+        _triggeringUserId = userId;
+        try
+        {
+            var baseUrl = Navigation.BaseUri.TrimEnd('/');
+            var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+            var qs = HttpUtility.ParseQueryString(uri.Query);
+            var sessionUserId = qs.Get("userId") ?? "";
+            await Http.PostAsJsonAsync($"{baseUrl}/api/admin/trigger-search/{userId}?authUserId={sessionUserId}", new { });
+        }
+        catch { }
+        finally
+        {
+            _triggeringUserId = null;
+        }
+    }
+
+    private async Task Refresh()
+    {
+        await LoadStats();
+    }
+
+    private void Logout()
+    {
+        Navigation.NavigateTo("/profile-creation?logout=1", forceLoad: true);
+    }
+
+    // --- Models ---
+    private class AdminStatsResponse
+    {
+        public AdminOverview? overview { get; set; }
+        public MostActiveUser? mostActiveUser { get; set; }
+        public List<UserStatRow>? userStats { get; set; }
+        public List<TrendPoint>? jobTrend { get; set; }
+    }
+
+    private class AdminOverview
+    {
+        public int totalUsers { get; set; }
+        public int totalJobs { get; set; }
+        public int activeAgents { get; set; }
+        public int totalSearches { get; set; }
+    }
+
+    private class MostActiveUser
+    {
+        public string DisplayName { get; set; } = "";
+        public string Email { get; set; } = "";
+        public int TotalJobs { get; set; }
+        public double JobsPerDay { get; set; }
+    }
+
+    private class UserStatRow
+    {
+        public string DisplayName { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Role { get; set; } = "user";
+        public int TotalJobs { get; set; }
+        public int FoundJobs { get; set; }
+        public int AppliedJobs { get; set; }
+        public int InterviewJobs { get; set; }
+        public int OfferJobs { get; set; }
+        public DateTime? LastJobFoundAt { get; set; }
+        public Guid UserId { get; set; }
+    }
+
+    private class TrendPoint
+    {
+        public string date { get; set; } = "";
+        public int count { get; set; }
+    }
+}

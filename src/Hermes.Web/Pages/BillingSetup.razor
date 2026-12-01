@@ -1,0 +1,172 @@
+We need to apply the suggested edit to the original code. The suggested edit completely replaces the original file content. The output should be the modified file as per the suggestion. No explanations.```blazor
+@page "/billing-setup"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Billing Setup — Job Agent</PageTitle>
+
+<div class="container py-4">
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card shadow-sm">
+                <div class="card-body p-4">
+                    <h3><i class="bi bi-credit-card me-2"></i>Set up Billing</h3>
+                    <p class="text-muted">Processing your subscription...</p>
+
+                    @if (_isRedirecting)
+                    {
+                        <div class="text-center py-4">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                            <p class="mt-2">@_loadingMessage</p>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(_error))
+                    {
+                        <div class="alert alert-danger">@_error</div>
+                        @if (!_isRedirecting)
+                        {
+                            <button class="btn btn-primary mt-3" @onclick="StartCheckout">
+                                <i class="bi bi-credit-card me-1"></i> Try Checkout Again
+                            </button>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+@code {
+    private Guid _userId;
+    private string? _sessionId;
+    private string? _checkoutUrl;
+    private string? _error;
+    private bool _loading;
+    private bool _isRedirecting = true;
+    private string _loadingMessage = "Setting up billing...";
+    protected override async Task OnInitializedAsync()
+    {
+        ParseQuery();
+
+        if (_userId == Guid.Empty)
+        {
+            _error = "Missing user ID.";
+            _isRedirecting = false;
+            return;
+        }
+
+        // If returning from Stripe with session_id, auto-confirm
+        if (!string.IsNullOrWhiteSpace(_sessionId))
+        {
+            _loadingMessage = "Confirming your payment...";
+            await AutoConfirmCheckout();
+        }
+        else
+        {
+            // First visit: auto-start checkout
+            _loadingMessage = "Redirecting to Stripe checkout...";
+            await StartCheckout();
+        }
+    }
+
+    private void ParseQuery()
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var qs = System.Web.HttpUtility.ParseQueryString(uri.Query);
+
+        var userIdRaw = qs.Get("userId");
+        if (Guid.TryParse(userIdRaw, out var parsed))
+        {
+            _userId = parsed;
+        }
+
+        _sessionId = qs.Get("session_id");
+
+        if (qs.Get("canceled") == "1")
+        {
+            _error = "Checkout was canceled.";
+            _isRedirecting = false;
+        }
+    }
+
+    private async Task StartCheckout()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            var request = new
+            {
+                UserId = _userId,
+                Origin = Navigation.BaseUri.TrimEnd('/')
+            };
+
+            var response = await Http.PostAsJsonAsync(ApiUrl("/api/billing/create-checkout-session"), request);
+            response.EnsureSuccessStatusCode();
+
+            var payload = await response.Content.ReadFromJsonAsync<CheckoutSessionResponse>();
+            _sessionId = payload?.SessionId;
+            _checkoutUrl = payload?.CheckoutUrl;
+
+            if (!string.IsNullOrWhiteSpace(_checkoutUrl))
+            {
+                Navigation.NavigateTo(_checkoutUrl, forceLoad: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _isRedirecting = false;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task AutoConfirmCheckout()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            var response = await Http.PostAsJsonAsync(ApiUrl("/api/billing/confirm-checkout"), new
+            {
+                UserId = _userId,
+                SessionId = _sessionId
+            });
+            response.EnsureSuccessStatusCode();
+
+            _loadingMessage = "Payment confirmed! Redirecting to dashboard...";
+            StateHasChanged();
+
+            await Task.Delay(1000);
+            Navigation.NavigateTo($"/dashboard?userId={_userId}", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _isRedirecting = false;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private string ApiUrl(string relative)
+    {
+        return Navigation.BaseUri.TrimEnd('/') + relative;
+    }
+
+    private class CheckoutSessionResponse
+    {
+        public string? SessionId { get; set; }
+        public string? CheckoutUrl { get; set; }
+    }
+}
+

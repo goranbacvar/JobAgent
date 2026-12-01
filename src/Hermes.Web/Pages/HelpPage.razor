@@ -1,0 +1,205 @@
+@page "/help"
+@using System.Web
+@inject NavigationManager Navigation
+
+@{
+    var seoTitle = "AI Job Search Assistant — How Job Agent Works | Job Agent";
+    var seoDescription = "Job Agent is AI-powered job search assistant that automatically finds relevant job postings from across the web. Learn how it works, how to configure it, and get started today.";
+    var seoKeywords = "AI job search, automated job search, job agent, AI recruiter, job search assistant, find jobs automatically, job board aggregator, smart job search";
+}
+
+<PageTitle>@seoTitle</PageTitle>
+
+<!-- SEO: Meta tags -->
+<meta name="description" content="@seoDescription" />
+<meta name="keywords" content="@seoKeywords" />
+<meta name="robots" content="index, follow" />
+<link rel="canonical" href="@Navigation.BaseUri.TrimEnd('/')/help" />
+
+<!-- SEO: Open Graph -->
+<meta property="og:title" content="AI Job Search Assistant — How Job Agent Works" />
+<meta property="og:description" content="@seoDescription" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="@Navigation.BaseUri.TrimEnd('/')/help" />
+<meta property="og:site_name" content="Job Agent" />
+
+<!-- SEO: Twitter Card -->
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="AI Job Search Assistant — How Job Agent Works" />
+<meta name="twitter:description" content="@seoDescription" />
+
+<!-- SEO: JSON-LD Structured Data -->
+<script type="application/ld+json">
+{
+  "@@context": "https://schema.org",
+  "@@type": "WebApplication",
+  "name": "Job Agent",
+  "applicationCategory": "Job Search",
+  "operatingSystem": "Web",
+  "description": "@seoDescription",
+  "offers": {
+    "@@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "featureList": [
+    "Automated job search across multiple job boards",
+    "AI-powered job matching",
+    "Kanban board for tracking applications",
+    "Smart learning from applied jobs",
+    "Multi-country job search"
+  ]
+}
+</script>
+
+<div class="help-page auth-page">
+    <div class="auth-bg-decoration">
+        <div class="circle circle-1"></div>
+        <div class="circle circle-2"></div>
+        <div class="circle circle-3"></div>
+    </div>
+
+    <div class="auth-container" style="max-width:900px;">
+        <div class="card auth-card">
+            <div class="card-header auth-header">
+                <div class="logo-icon"><i class="bi bi-robot"></i></div>
+                <h1 class="auth-title">How Job Agent Works</h1>
+                <p class="auth-subtitle">Your AI-powered job search assistant</p>
+            </div>
+            <div class="card-body p-4">
+
+                <!-- What is Job Agent -->
+                <div class="mb-4">
+                    <h4 class="fw-bold mb-3"><i class="bi bi-robot text-primary me-2"></i>What is Job Agent?</h4>
+                    <p class="text-muted">
+                        Job Agent is a <strong>AI-powered job search assistant</strong> that works for you 24/7.
+                        It automatically searches thousands of job listings from across the web, finds positions
+                        that match your skills and preferences, and organizes them in a simple dashboard.
+                        No more manually refreshing job boards — Job Agent does the work for you.
+                    </p>
+                </div>
+
+                <!-- How It Works -->
+                <div class="mb-4">
+                    <h4 class="fw-bold mb-3"><i class="bi bi-diagram-3 text-success me-2"></i>How It Works</h4>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="d-flex align-items-start gap-3 bg-light rounded-4 p-3">
+                                <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center" style="width:40px;height:40px;min-width:40px;font-weight:700;">1</div>
+                                <div>
+                                    <h6 class="fw-semibold mb-1">Tell It What You Want</h6>
+                                    <p class="small text-muted mb-0">Enter your job title, preferred location, and work type.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="d-flex align-items-start gap-3 bg-light rounded-4 p-3">
+                                <div class="rounded-circle bg-success text-white d-flex align-items-center justify-content-center" style="width:40px;height:40px;min-width:40px;font-weight:700;">2</div>
+                                <div>
+                                    <h6 class="fw-semibold mb-1">It Searches Automatically</h6>
+                                    <p class="small text-muted mb-0">Scans job boards across the web on a regular schedule.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="d-flex align-items-start gap-3 bg-light rounded-4 p-3">
+                                <div class="rounded-circle bg-warning text-dark d-flex align-items-center justify-content-center" style="width:40px;height:40px;min-width:40px;font-weight:700;">3</div>
+                                <div>
+                                    <h6 class="fw-semibold mb-1">Jobs Appear on Your Board</h6>
+                                    <p class="small text-muted mb-0">Results show in a Kanban board. Drag to track progress.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="d-flex align-items-start gap-3 bg-light rounded-4 p-3">
+                                <div class="rounded-circle bg-info text-white d-flex align-items-center justify-content-center" style="width:40px;height:40px;min-width:40px;font-weight:700;">4</div>
+                                <div>
+                                    <h6 class="fw-semibold mb-1">It Gets Smarter</h6>
+                                    <p class="small text-muted mb-0">Learns from jobs you apply to and improves future searches.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Flow Diagram -->
+                <div class="mb-4">
+                    <h4 class="fw-bold mb-3"><i class="bi bi-arrow-repeat text-info me-2"></i>The Search Process</h4>
+                    <div class="bg-light rounded-4 p-4 text-center">
+                        <div class="d-flex flex-wrap justify-content-center align-items-center gap-2">
+                            <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:120px;">
+                                <div class="fs-3">⚙️</div>
+                                <div class="small fw-semibold mt-1">You Configure</div>
+                                <div class="small text-muted">Set preferences</div>
+                            </div>
+                            <div class="fs-5 text-muted">→</div>
+                            <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:120px;">
+                                <div class="fs-3">🔍</div>
+                                <div class="small fw-semibold mt-1">Agent Searches</div>
+                                <div class="small text-muted">Scans job boards</div>
+                            </div>
+                            <div class="fs-5 text-muted">→</div>
+                            <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:120px;">
+                                <div class="fs-3">📋</div>
+                                <div class="small fw-semibold mt-1">Parsed</div>
+                                <div class="small text-muted">Organized for you</div>
+                            </div>
+                            <div class="fs-5 text-muted">→</div>
+                            <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:120px;">
+                                <div class="fs-3">📊</div>
+                                <div class="small fw-semibold mt-1">Kanban Board</div>
+                                <div class="small text-muted">Track progress</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Getting Started -->
+                <div class="mb-4">
+                    <h4 class="fw-bold mb-3"><i class="bi bi-rocket text-danger me-2"></i>Getting Started</h4>
+                    <ol class="list-group list-group-numbered">
+                        <li class="list-group-item border-0 bg-light rounded-3 mb-2">Create your account — sign up with Google, Facebook, or email.</li>
+                        <li class="list-group-item border-0 bg-light rounded-3 mb-2">Enter your job preferences — title, countries, work type.</li>
+                        <li class="list-group-item border-0 bg-light rounded-3 mb-2">Save and search — the agent immediately starts finding jobs.</li>
+                        <li class="list-group-item border-0 bg-light rounded-3 mb-2">Review and apply — use the dashboard to track your progress.</li>
+                    </ol>
+                </div>
+
+                <!-- CTA -->
+                <div class="text-center mt-4 pt-3 border-top">
+                    @if (_hasUserId)
+                    {
+                        <a href="@($"/dashboard?userId={_userId}")" class="btn btn-primary rounded-pill px-4 py-2">
+                            <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+                        </a>
+                    }
+                    else
+                    {
+                        <a href="/profile-creation" class="btn btn-primary rounded-pill px-4 py-2">
+                            <i class="bi bi-rocket-takeoff me-1"></i> Get Started
+                        </a>                
+                    }
+                </div>
+
+            </div>
+            <div class="card-footer auth-footer">
+                <p class="mb-0 small text-muted text-center">
+                    <i class="bi bi-shield-check me-1"></i> Your data is secured and managed locally.
+                    Need help? <a href="mailto:support@agenticplatform.one">Contact support</a>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private Guid _userId = Guid.Empty;
+    private bool _hasUserId;
+
+    protected override void OnInitialized()
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var qs = HttpUtility.ParseQueryString(uri.Query);
+        _hasUserId = Guid.TryParse(qs.Get("userId"), out _userId);
+    }
+}

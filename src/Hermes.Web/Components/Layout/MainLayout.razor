@@ -1,0 +1,138 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+@inject HttpClient Http
+@inject IConfiguration Configuration
+@inject IJSRuntime JS
+
+<HeadContent>
+    <!-- Google Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=@_gaMeasurementId"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('config', '@_gaMeasurementId');
+
+        window.trackPageView = function (path) {
+            gtag('config', '@_gaMeasurementId', { 'page_path': path });
+        };
+    </script>
+</HeadContent>
+
+<div class="app-layout">
+    @if (_showNavBar)
+    {
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">
+                <i class="bi bi-robot"></i> Job Agent
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            @if (_isAdmin)
+            {
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <NavLink class="nav-link" href="/dashboard" Match="NavLinkMatch.All">
+                            <i class="bi bi-speedometer2"></i> Dashboard
+                        </NavLink>
+                    </li>
+                    <li class="nav-item">
+                        <NavLink class="nav-link" href="/settings">
+                            <i class="bi bi-gear"></i> Settings
+                        </NavLink>
+                    </li>
+                    <li class="nav-item">
+                        <NavLink class="nav-link" href="/chat">
+                            <i class="bi bi-chat-dots"></i> Chat
+                        </NavLink>
+                    </li>
+                    <li class="nav-item">
+                        <NavLink class="nav-link" href="/billing-admin">
+                            <i class="bi bi-credit-card"></i> Billing
+                        </NavLink>
+                    </li>
+                    <li class="nav-item">
+                        <NavLink class="nav-link" href="@($"/admin?userId={_currentUserId}")">
+                            <i class="bi bi-shield-check"></i> Admin
+                        </NavLink>
+                    </li>
+                </ul>
+            </div>
+            }
+        </div>
+    </nav>
+    }
+
+    <main class="container-fluid mt-4">
+        @Body
+    </main>
+
+    <footer class="footer mt-auto py-3 bg-light">
+        <div class="container text-center">
+            <span class="text-muted">&copy; 2026 Job Agent AI-Powered Job Search. All rights reserved.</span>
+            <span class="mx-2 text-muted">|</span>
+            <a href="/privacy" class="text-muted text-decoration-underline small">Privacy Policy</a>
+        </div>
+    </footer>
+</div>
+
+<div id="blazor-error-ui" class="d-none">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+@code {
+    private bool _isAdmin;
+    private bool _showNavBar = true;
+    private string _currentUserId = "";
+    private string _gaMeasurementId = "";
+
+    protected override void OnInitialized()
+    {
+        var path = new Uri(Navigation.Uri).AbsolutePath;
+        _showNavBar = !path.StartsWith("/profile-creation", StringComparison.OrdinalIgnoreCase);
+
+        _gaMeasurementId = Configuration["GoogleAnalytics:MeasurementId"] ?? "";
+
+        if (!string.IsNullOrEmpty(_gaMeasurementId))
+        {
+            Navigation.LocationChanged += async (sender, args) =>
+            {
+                try
+                {
+                    await JS.InvokeVoidAsync("trackPageView", args.Location);
+                }
+                catch { /* GA not yet loaded */ }
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var qs = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        _currentUserId = qs.Get("userId") ?? "";
+        if (Guid.TryParse(_currentUserId, out var userId))
+        {
+            try
+            {
+                var info = await Http.GetFromJsonAsync<BillingUserInfo>(
+                    $"{Navigation.BaseUri.TrimEnd('/')}/api/billing/user/{userId}");
+                _isAdmin = info?.Role == "admin";
+            }
+            catch
+            {
+                _isAdmin = false;
+            }
+        }
+    }
+
+    private class BillingUserInfo
+    {
+        public string Role { get; set; } = "user";
+    }
+}

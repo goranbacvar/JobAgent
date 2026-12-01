@@ -1,0 +1,321 @@
+@page "/profile-creation"
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Forms
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Create Your Agent Profile — Job Agent</PageTitle>
+
+<div class="auth-page">
+    <div class="auth-bg-decoration">
+        <div class="circle circle-1"></div>
+        <div class="circle circle-2"></div>
+        <div class="circle circle-3"></div>
+    </div>
+    <div class="auth-container">
+        <div class="card auth-card">
+            <div class="card-header auth-header">
+                <div class="logo-icon"><i class="bi bi-robot"></i></div>
+                <h1 class="auth-title">Create Your Agent Profile</h1>
+                <p class="auth-subtitle">Set up your personal AI research assistant</p>
+            </div>
+            <div class="card-body p-4">
+                @if (_isLoading)
+                {
+                    <div class="text-center py-5">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="mt-3 text-muted">Setting up your profile...</p>
+                    </div>
+                }
+                else if (_profileCreated)
+                {
+                    <div class="alert alert-success" role="alert">
+                        <h4 class="alert-heading"><i class="bi bi-check-circle"></i> Profile Created!</h4>
+                        <p>Your AI agent profile has been successfully created. Redirecting to billing setup...</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="text-center mb-3">
+                        <button class="btn btn-google w-100 py-2" @onclick="GoogleSignIn">
+                            <i class="bi bi-google me-2"></i> Continue with Google
+                        </button>
+                    </div>
+                    <div class="text-center mb-3">
+                        <button class="btn btn-facebook w-100 py-2" @onclick="FacebookSignIn">
+                            <i class="bi bi-facebook me-2"></i> Continue with Facebook
+                        </button>
+                    </div>
+                    <p class="text-center small text-muted mb-3">
+                        By creating an account, you agree to our
+                        <a href="/privacy" target="_blank" class="text-decoration-underline">Privacy Policy</a>.
+                    </p>
+                    <div class="divider-with-text my-3">or</div>
+                    <div class="d-grid">
+                        <button class="btn btn-outline-secondary w-100" @onclick="ToggleManualSetup">
+                            <i class="bi bi-gear me-1"></i> Manual Setup
+                        </button>
+                    </div>
+
+
+                                        @if (!string.IsNullOrEmpty(_errorMessage))
+                    {
+                        <div class="alert alert-danger mt-3" role="alert">
+                            <i class="bi bi-exclamation-circle me-1"></i> @_errorMessage
+                        </div>
+                    }
+
+                    @if (_showManualSetup)
+                    {
+                        <div class="google-confirm mt-4">
+                            <hr class="my-3" />
+                            <h5 class="mb-3">Manual Configuration</h5>
+                            <EditForm Model="@_formData" OnValidSubmit="@CreateProfile">
+                                <DataAnnotationsValidator />
+                                <ValidationSummary />
+
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label for="email" class="form-label">Email Address</label>
+                                        <input type="email" class="form-control" id="email" 
+                                               @bind="_formData.Email" 
+                                               placeholder="your.email@example.com"
+                                               required />
+                                        <small class="form-text text-muted">Your email address for account recovery and notifications.</small>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="username" class="form-label">Username</label>
+                                        <input type="text" class="form-control" id="username" 
+                                               @bind="_formData.Username"
+                                               placeholder="your_username" 
+                                               required />
+                                        <small class="form-text text-muted">Choose a unique username for your account.</small>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label for="password" class="form-label">Password</label>
+                                        <input type="password" class="form-control" id="password" 
+                                               @bind="_formData.Password"
+                                               placeholder="Choose a strong password"
+                                               required />
+                                        <small class="form-text text-muted">At least 8 characters recommended.</small>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="displayName" class="form-label">Display Name</label>
+                                        <input type="text" class="form-control" id="displayName" 
+                                               @bind="_formData.DisplayName"
+                                               placeholder="Your display name" />
+                                        <small class="form-text text-muted">How you'll be identified in the system.</small>
+                                    </div>
+                                </div>
+
+                                <hr class="my-4" />
+
+                                <div class="form-check mb-3">
+                                    <input type="checkbox" class="form-check-input" id="privacyAgree"
+                                           @bind="_privacyAgreed" required />
+                                    <label class="form-check-label small" for="privacyAgree">
+                                        I agree to the <a href="/privacy" target="_blank" class="text-decoration-underline fw-semibold">Privacy Policy</a>
+                                        and acknowledge that my data will be processed as described therein.
+                                    </label>
+                                </div>
+
+                                <div class="d-grid gap-2 mt-4">
+                                    <button type="submit" class="btn btn-primary w-100 py-2" disabled="@(!_privacyAgreed)">
+                                        <i class="bi bi-check-lg me-1"></i> Create Profile
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary w-100" @onclick="ToggleManualSetup">
+                                        <i class="bi bi-x-lg me-1"></i> Cancel
+                                    </button>
+                                </div>
+                            </EditForm>
+
+                            
+                        </div>
+                    }
+                }
+            </div>
+            <div class="card-footer auth-footer">
+                <p class="mb-0 small text-muted">
+                    <i class="bi bi-shield-check me-1"></i> Your data is secured and managed locally.
+                </p>
+            </div>
+        </div>
+
+        <div class="text-center mt-4 mb-2">
+            <a href="/help" class="btn btn-outline-light rounded-pill px-4 py-2 help-btn">
+                <i class="bi bi-question-circle me-2"></i> What is Job Agent?
+            </a>
+        </div>
+    </div>
+</div>
+<style>
+    .help-btn {
+        border-color: rgba(255,255,255,0.25) !important;
+        color: rgba(255,255,255,0.7) !important;
+        background: rgba(255,255,255,0.06) !important;
+        transition: all 0.2s ease !important;
+    }
+    .help-btn:hover {
+        border-color: rgba(255,255,255,0.5) !important;
+        color: rgba(255,255,255,0.95) !important;
+        background: rgba(255,255,255,0.12) !important;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+    }
+</style>
+
+@code {
+    private bool _showManualSetup = false;
+    private bool _isLoading = false;
+    private bool _profileCreated = false;
+    private bool _privacyAgreed = false;
+    private string _errorMessage = string.Empty;
+
+    private ProfileFormData _formData = new()
+    {
+        SoulContent = "You are a helpful job research assistant specializing in finding and analyzing information.",
+        CronSchedule = "0 */4 * * *"
+    };
+
+    protected override void OnInitialized()
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        if (uri.Query.Contains("googleId"))
+        {
+            var qs = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            var googleId = qs.Get("googleId");
+            var email = qs.Get("email");
+            var name = qs.Get("name");
+            var picture = qs.Get("picture");
+
+            if (!string.IsNullOrEmpty(email))
+            {
+                _formData.Email = email;
+                _formData.Username = email.Split('@')[0];
+            }
+            if (!string.IsNullOrEmpty(name))
+            {
+                _formData.DisplayName = name;
+            }
+
+                        _googleId = googleId;
+                        _googleProfileImageUrl = picture;
+        }
+
+        var errorParam = System.Web.HttpUtility.ParseQueryString(uri.Query).Get("error");
+        if (errorParam == "google_not_configured")
+        {
+                        _errorMessage = "Google sign-in is not yet configured. Please use Manual Setup or ask the administrator to configure Google OAuth credentials.";
+        }
+        else if (errorParam == "google_auth_failed")
+        {
+                        _errorMessage = "Google authentication failed. Please try again or use Manual Setup.";
+        }
+        else if (errorParam == "missing_google_data")
+        {
+                        _errorMessage = "Could not retrieve your Google profile information. Please use Manual Setup.";
+        }
+        else if (errorParam == "facebook_not_configured")
+        {
+                        _errorMessage = "Facebook sign-in is not yet configured. Please use Manual Setup or ask the administrator to configure Facebook OAuth credentials.";
+        }
+        else if (errorParam == "facebook_auth_failed")
+        {
+                        _errorMessage = "Facebook authentication failed. Please try again or use Manual Setup.";
+        }
+        else if (errorParam == "missing_facebook_data")
+        {
+                        _errorMessage = "Could not retrieve your Facebook profile information. Please use Manual Setup.";
+        }
+    }
+
+    private string? _googleId;
+    private string? _googleProfileImageUrl;
+    private string? _facebookId;
+    private string? _facebookProfileImageUrl;
+
+    private void ToggleManualSetup()
+    {
+        _showManualSetup = !_showManualSetup;
+        _errorMessage = string.Empty;
+    }
+
+    private void GoogleSignIn()
+    {
+        var authUrl = Navigation.BaseUri.TrimEnd('/') + "/api/auth/google-login";
+        Navigation.NavigateTo(authUrl, forceLoad: true);
+    }
+
+    private void FacebookSignIn()
+    {
+        var authUrl = Navigation.BaseUri.TrimEnd('/') + "/api/auth/facebook-login";
+        Navigation.NavigateTo(authUrl, forceLoad: true);
+    }
+
+    private async Task CreateProfile()
+    {
+        _isLoading = true;
+        _errorMessage = string.Empty;
+
+        try
+        {
+            var userId = Guid.NewGuid();
+
+            var request = new
+            {
+                UserId = userId,
+                Email = _formData.Email,
+                Username = _formData.Username,
+                Password = _formData.Password,
+                DisplayName = _formData.DisplayName,
+                SoulContent = _formData.SoulContent,
+                CronSchedule = _formData.CronSchedule,
+                SearchParameters = _formData.SearchParameters,
+                GoogleId = _googleId,
+                GoogleProfileImageUrl = _googleProfileImageUrl,
+                FacebookId = _facebookId,
+                FacebookProfileImageUrl = _facebookProfileImageUrl
+            };
+
+            var apiUrl = Navigation.BaseUri.TrimEnd('/') + "/api/agentproxy/register";
+            var response = await Http.PostAsJsonAsync(apiUrl, request);
+
+            if (response.IsSuccessStatusCode)
+            {
+                _profileCreated = true;
+                await Task.Delay(2000);
+                Navigation.NavigateTo($"/landing?userId={userId}");
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                _errorMessage = $"Failed to create profile: {errorContent}";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private class ProfileFormData
+    {
+        public string Email { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string SoulContent { get; set; } = string.Empty;
+        public string SearchParameters { get; set; } = string.Empty;
+        public string CronSchedule { get; set; } = "0 */4 * * *";
+    }
+}

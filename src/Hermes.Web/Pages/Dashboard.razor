@@ -1,0 +1,1775 @@
+@page "/dashboard"
+@implements IDisposable
+@using System.Web
+@using Hermes.Web.Controllers
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Dashboard — Job Agent</PageTitle>
+
+<div class="dashboard-page container-fluid py-3">
+    @if (_billingBlocked)
+    {
+        <div class="alert alert-warning rounded-4 border-0 shadow-sm">
+            <h5><i class="bi bi-exclamation-triangle me-2"></i>Billing Required</h5>
+            <p>Your subscription is not active. Complete billing to access the dashboard.</p>
+            <a class="btn btn-primary rounded-pill px-4" href="@($"/billing-setup?userId={_userId}")">Go to Billing Setup</a>
+        </div>
+    }
+        else if (_isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" style="width:3rem;height:3rem;" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-3 text-muted">Loading your dashboard...</p>
+        </div>
+    } else if (_isPollingDisabled)
+    {
+        <div class="alert alert-warning rounded-4 border-0 shadow-sm">
+            <i class="bi bi-exclamation-triangle me-2"></i>Session expired. Please <a href="/profile-creation">log in again</a>.
+        </div>
+    }
+        else
+    {
+        <!-- Top Bar: Gradient Header -->
+        <div class="rounded-4 p-4 mb-4 text-white" style="background:linear-gradient(135deg,#1a1a2e,#16213e,#0f3460);">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h3 class="mb-1 fw-bold"><i class="bi bi-speedometer2 me-2"></i>Dashboard</h3>
+                    <p class="mb-0 opacity-75 small">@(!string.IsNullOrEmpty(_userDisplayName) ? $"Welcome {_userDisplayName}" : "Your job search command center")</p>
+                </div>
+                <div class="d-flex align-items-center gap-3">
+                    @if (_isAdmin)
+                    {
+                    <!-- Agent Toggle -->
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="agentToggle"
+                               checked="@_agentIsActive"
+                               disabled="@_agentToggling"
+                               @onchange="ToggleAgent"
+                               style="cursor:pointer;width:2.5rem;height:1.25rem;" />
+                        <label class="form-check-label text-white" for="agentToggle">
+                            @if (_agentToggling)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <i class="bi bi-robot me-1"></i>
+                            @if (_agentIsActive) { <span class="text-success fw-semibold">Active</span> }
+                            else { <span class="text-white-50">Inactive</span> }
+                        </label>
+                    </div>
+                    }
+                    <!-- Logout -->
+                    <button class="btn btn-outline-light btn-sm rounded-pill px-3" @onclick="Logout">
+                        <i class="bi bi-box-arrow-right me-1"></i> Logout
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top Navigation Pills -->
+        <ul class="nav nav-pills mb-4 gap-2">
+            <li class="nav-item">
+                <a class="nav-link @(_activeTab == "jobs" ? "active fw-semibold" : "text-dark") rounded-pill px-4" href="javascript:void(0)"
+                   @onclick='() => SwitchTab("jobs")'>
+                    <i class="bi bi-kanban me-1"></i> Jobs
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(_activeTab == "config" ? "active fw-semibold" : "text-dark") rounded-pill px-4" href="javascript:void(0)"
+                   @onclick='() => SwitchTab("config")'>
+                    <i class="bi bi-gear me-1"></i> Configuration
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(_activeTab == "help" ? "active fw-semibold" : "text-dark") rounded-pill px-4" href="javascript:void(0)"
+                   @onclick='() => SwitchTab("help")'>
+                    <i class="bi bi-question-circle me-1"></i> How It Works
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(_activeTab == "support" ? "active fw-semibold" : "text-dark") rounded-pill px-4" href="javascript:void(0)"
+                   @onclick='() => SwitchTab("support")'>
+                    <i class="bi bi-headset me-1"></i> Support
+                </a>
+            </li>
+        </ul>
+
+        <!-- Tab Content -->
+        @switch (_activeTab)
+        {
+            case "jobs":
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm rounded-4 h-100">
+                            <div class="card-header border-0 rounded-top-4 text-white fw-semibold d-flex justify-content-between align-items-center" style="background:linear-gradient(135deg,#667eea,#764ba2);">
+                                <span><i class="bi bi-search me-1"></i> Found</span>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="form-check p-0 m-0" @onclick:stopPropagation>
+                                        <input class="form-check-input" type="checkbox" style="cursor:pointer;border-color:rgba(255,255,255,0.5);"
+                                               checked="@IsColumnAllSelected(_kanban?.Found)"
+                                               @onchange='e => ToggleColumnSelection("found", _kanban?.Found, (bool)(e.Value ?? false))' />
+                                    </div>
+                                    <span class="badge bg-white text-dark rounded-pill">@(_kanban?.Found?.Count ?? 0)</span>
+                                </div>
+                            </div>
+                            <div class="card-body p-2 kanban-column @(_dragOverColumn == "found" ? "kanban-drag-over" : "")"
+                                 style="min-height:300px;"
+                                 @ondragover="@(e => { _dragOverColumn = "found"; })"
+                                 @ondragover:preventDefault="true"
+                                 @ondragleave="HandleDragLeave"
+                                 @ondrop="@(e => HandleDrop(e, "found"))">
+                                @if (_kanban?.Found != null)
+                                {
+                                    foreach (var job in _kanban.Found)
+                                    {
+                                        <div class="card mb-2 border-0 shadow-sm rounded-3 kanban-card" draggable="true"
+                                             @ondragstart="@(e => HandleDragStart(e, job))"
+                                             @ondragend="HandleDragEnd"
+                                             @onclick="() => ShowJobDetail(job)">
+                                            <div class="card-body p-2">
+                                                <div class="d-flex align-items-start gap-2">
+                                                    @if (_columnsWithSelection.Contains("found"))
+                                                    {
+                                                        <div style="flex-shrink:0;padding-top:1px;" @onclick:stopPropagation>
+                                                            <input class="form-check-input m-0" type="checkbox"
+                                                                   style="cursor:pointer;width:16px;height:16px;"
+                                                                   checked="@_selectedJobIds.Contains(job.Id)"
+                                                                   @onchange="e => ToggleJobSelection(job.Id, (bool)(e.Value ?? false))" />
+                                                        </div>
+                                                    }
+                                                    <div class="flex-grow-1" style="min-width:0;">
+                                                        <strong>@job.Title</strong>
+                                                        <div class="small text-muted">@job.Company</div>
+                                                        @if (!string.IsNullOrEmpty(job.Location))
+                                                        {
+                                                            <div class="small text-muted"><i class="bi bi-geo-alt"></i> @job.Location</div>
+                                                        }
+                                                        @if (!string.IsNullOrEmpty(job.WorkspaceType))
+                                                        {
+                                                            <span class="badge rounded-pill mt-1 @(job.WorkspaceType == "remote" ? "bg-success" : job.WorkspaceType == "onsite" ? "bg-secondary" : "bg-info")" style="font-size:0.65rem;">
+                                                                @if (job.WorkspaceType == "remote") { <i class="bi bi-wifi me-1"></i><span>Remote</span> }
+                                                                else if (job.WorkspaceType == "onsite") { <i class="bi bi-building me-1"></i><span>On-site</span> }
+                                                                else { <i class="bi bi-arrow-left-right me-1"></i><span>Hybrid</span> }
+                                                            </span>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm rounded-4 h-100">
+                            <div class="card-header border-0 rounded-top-4 text-white fw-semibold d-flex justify-content-between align-items-center" style="background:linear-gradient(135deg,#4facfe,#00f2fe);">
+                                <span><i class="bi bi-send me-1"></i> Applied</span>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="form-check p-0 m-0" @onclick:stopPropagation>
+                                        <input class="form-check-input" type="checkbox" style="cursor:pointer;border-color:rgba(255,255,255,0.5);"
+                                               checked="@IsColumnAllSelected(_kanban?.Applied)"
+                                               @onchange='e => ToggleColumnSelection("applied", _kanban?.Applied, (bool)(e.Value ?? false))' />
+                                    </div>
+                                    <span class="badge bg-white text-dark rounded-pill">@(_kanban?.Applied?.Count ?? 0)</span>
+                                </div>
+                            </div>
+                            <div class="card-body p-2 kanban-column @(_dragOverColumn == "applied" ? "kanban-drag-over" : "")"
+                                 style="min-height:300px;"
+                                 @ondragover="@(e => { _dragOverColumn = "applied"; })"
+                                 @ondragover:preventDefault="true"
+                                 @ondragleave="HandleDragLeave"
+                                 @ondrop="@(e => HandleDrop(e, "applied"))">
+                                @if (_kanban?.Applied != null)
+                                {
+                                    foreach (var job in _kanban.Applied)
+                                    {
+                                        <div class="card mb-2 border-0 shadow-sm rounded-3 kanban-card" draggable="true"
+                                             @ondragstart="@(e => HandleDragStart(e, job))"
+                                             @ondragend="HandleDragEnd"
+                                             @onclick="() => ShowJobDetail(job)">
+                                            <div class="card-body p-2">
+                                                <div class="d-flex align-items-start gap-2">
+                                                    @if (_columnsWithSelection.Contains("applied"))
+                                                    {
+                                                        <div style="flex-shrink:0;padding-top:1px;" @onclick:stopPropagation>
+                                                            <input class="form-check-input m-0" type="checkbox"
+                                                                   style="cursor:pointer;width:16px;height:16px;"
+                                                                   checked="@_selectedJobIds.Contains(job.Id)"
+                                                                   @onchange="e => ToggleJobSelection(job.Id, (bool)(e.Value ?? false))" />
+                                                        </div>
+                                                    }
+                                                    <div class="flex-grow-1" style="min-width:0;">
+                                                        <strong>@job.Title</strong>
+                                                        <div class="small text-muted">@job.Company</div>
+                                                        @if (!string.IsNullOrEmpty(job.Location))
+                                                        {
+                                                            <div class="small text-muted"><i class="bi bi-geo-alt"></i> @job.Location</div>
+                                                        }
+                                                        @if (!string.IsNullOrEmpty(job.WorkspaceType))
+                                                        {
+                                                            <span class="badge rounded-pill mt-1 @(job.WorkspaceType == "remote" ? "bg-success" : job.WorkspaceType == "onsite" ? "bg-secondary" : "bg-info")" style="font-size:0.65rem;">
+                                                                @if (job.WorkspaceType == "remote") { <i class="bi bi-wifi me-1"></i><span>Remote</span> }
+                                                                else if (job.WorkspaceType == "onsite") { <i class="bi bi-building me-1"></i><span>On-site</span> }
+                                                                else { <i class="bi bi-arrow-left-right me-1"></i><span>Hybrid</span> }
+                                                            </span>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm rounded-4 h-100">
+                            <div class="card-header border-0 rounded-top-4 text-dark fw-semibold d-flex justify-content-between align-items-center" style="background:linear-gradient(135deg,#f093fb,#f5576c);">
+                                <span><i class="bi bi-people me-1"></i> Interview</span>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="form-check p-0 m-0" @onclick:stopPropagation>
+                                        <input class="form-check-input" type="checkbox" style="cursor:pointer;border-color:rgba(255,255,255,0.5);"
+                                               checked="@IsColumnAllSelected(_kanban?.Interview)"
+                                               @onchange='e => ToggleColumnSelection("interview", _kanban?.Interview, (bool)(e.Value ?? false))' />
+                                    </div>
+                                    <span class="badge bg-dark text-white rounded-pill">@(_kanban?.Interview?.Count ?? 0)</span>
+                                </div>
+                            </div>
+                            <div class="card-body p-2 kanban-column @(_dragOverColumn == "interview" ? "kanban-drag-over" : "")"
+                                 style="min-height:300px;"
+                                 @ondragover="@(e => { _dragOverColumn = "interview"; })"
+                                 @ondragover:preventDefault="true"
+                                 @ondragleave="HandleDragLeave"
+                                 @ondrop="@(e => HandleDrop(e, "interview"))">
+                                @if (_kanban?.Interview != null)
+                                {
+                                    foreach (var job in _kanban.Interview)
+                                    {
+                                        <div class="card mb-2 border-0 shadow-sm rounded-3 kanban-card" draggable="true"
+                                             @ondragstart="@(e => HandleDragStart(e, job))"
+                                             @ondragend="HandleDragEnd"
+                                             @onclick="() => ShowJobDetail(job)">
+                                            <div class="card-body p-2">
+                                                <div class="d-flex align-items-start gap-2">
+                                                    @if (_columnsWithSelection.Contains("interview"))
+                                                    {
+                                                        <div style="flex-shrink:0;padding-top:1px;" @onclick:stopPropagation>
+                                                            <input class="form-check-input m-0" type="checkbox"
+                                                                   style="cursor:pointer;width:16px;height:16px;"
+                                                                   checked="@_selectedJobIds.Contains(job.Id)"
+                                                                   @onchange="e => ToggleJobSelection(job.Id, (bool)(e.Value ?? false))" />
+                                                        </div>
+                                                    }
+                                                    <div class="flex-grow-1" style="min-width:0;">
+                                                        <strong>@job.Title</strong>
+                                                        <div class="small text-muted">@job.Company</div>
+                                                        @if (!string.IsNullOrEmpty(job.Location))
+                                                        {
+                                                            <div class="small text-muted"><i class="bi bi-geo-alt"></i> @job.Location</div>
+                                                        }
+                                                        @if (!string.IsNullOrEmpty(job.WorkspaceType))
+                                                        {
+                                                            <span class="badge rounded-pill mt-1 @(job.WorkspaceType == "remote" ? "bg-success" : job.WorkspaceType == "onsite" ? "bg-secondary" : "bg-info")" style="font-size:0.65rem;">
+                                                                @if (job.WorkspaceType == "remote") { <i class="bi bi-wifi me-1"></i><span>Remote</span> }
+                                                                else if (job.WorkspaceType == "onsite") { <i class="bi bi-building me-1"></i><span>On-site</span> }
+                                                                else { <i class="bi bi-arrow-left-right me-1"></i><span>Hybrid</span> }
+                                                            </span>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm rounded-4 h-100">
+                            <div class="card-header border-0 rounded-top-4 text-white fw-semibold d-flex justify-content-between align-items-center" style="background:linear-gradient(135deg,#43e97b,#38f9d7);color:#1a1a2e !important;">
+                                <span><i class="bi bi-trophy me-1"></i> Offer</span>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="form-check p-0 m-0" @onclick:stopPropagation>
+                                        <input class="form-check-input" type="checkbox" style="cursor:pointer;border-color:rgba(0,0,0,0.3);"
+                                               checked="@IsColumnAllSelected(_kanban?.Offer)"
+                                               @onchange='e => ToggleColumnSelection("offer", _kanban?.Offer, (bool)(e.Value ?? false))' />
+                                    </div>
+                                    <span class="badge bg-dark text-white rounded-pill">@(_kanban?.Offer?.Count ?? 0)</span>
+                                </div>
+                            </div>
+                            <div class="card-body p-2 kanban-column @(_dragOverColumn == "offer" ? "kanban-drag-over" : "")"
+                                 style="min-height:300px;"
+                                 @ondragover="@(e => { _dragOverColumn = "offer"; })"
+                                 @ondragover:preventDefault="true"
+                                 @ondragleave="HandleDragLeave"
+                                 @ondrop="@(e => HandleDrop(e, "offer"))">
+                                @if (_kanban?.Offer != null)
+                                {
+                                    foreach (var job in _kanban.Offer)
+                                    {
+                                        <div class="card mb-2 border-0 shadow-sm rounded-3 kanban-card" draggable="true"
+                                             @ondragstart="e => HandleDragStart(e, job)"
+                                             @ondragend="HandleDragEnd"
+                                             @onclick="() => ShowJobDetail(job)">
+                                            <div class="card-body p-2">
+                                                <div class="d-flex align-items-start gap-2">
+                                                    @if (_columnsWithSelection.Contains("offer"))
+                                                    {
+                                                        <div style="flex-shrink:0;padding-top:1px;" @onclick:stopPropagation>
+                                                            <input class="form-check-input m-0" type="checkbox"
+                                                                   style="cursor:pointer;width:16px;height:16px;"
+                                                                   checked="@_selectedJobIds.Contains(job.Id)"
+                                                                   @onchange="e => ToggleJobSelection(job.Id, (bool)(e.Value ?? false))" />
+                                                        </div>
+                                                    }
+                                                    <div class="flex-grow-1" style="min-width:0;">
+                                                        <strong>@job.Title</strong>
+                                                        <div class="small text-muted">@job.Company</div>
+                                                        @if (!string.IsNullOrEmpty(job.Location))
+                                                        {
+                                                            <div class="small text-muted"><i class="bi bi-geo-alt"></i> @job.Location</div>
+                                                        }
+                                                        @if (!string.IsNullOrEmpty(job.WorkspaceType))
+                                                        {
+                                                            <span class="badge rounded-pill mt-1 @(job.WorkspaceType == "remote" ? "bg-success" : job.WorkspaceType == "onsite" ? "bg-secondary" : "bg-info")" style="font-size:0.65rem;">
+                                                                @if (job.WorkspaceType == "remote") { <i class="bi bi-wifi me-1"></i><span>Remote</span> }
+                                                                else if (job.WorkspaceType == "onsite") { <i class="bi bi-building me-1"></i><span>On-site</span> }
+                                                                else { <i class="bi bi-arrow-left-right me-1"></i><span>Hybrid</span> }
+                                                            </span>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Batch Delete Floating Button -->
+                @if (_selectedJobIds.Count > 0)
+                {
+                    <div class="batch-delete-btn" @onclick="BatchDeleteSelected">
+                        <i class="bi bi-trash3-fill me-2"></i> Delete @_selectedJobIds.Count selected
+                    </div>
+                }
+
+                <!-- Drag-to-Delete Zone -->
+                @if (_isDragging)
+                {
+                    <div class="delete-zone"
+                         @ondragover="@(e => { })"
+                         @ondragover:preventDefault="true"
+                         @ondragleave="() => { }"
+                         @ondrop="@(e => HandleDropDelete(e))">
+                        <i class="bi bi-trash3-fill me-2"></i> Drop here to delete
+                    </div>
+                }
+
+                <!-- Job Detail Modal -->
+                @if (_selectedJob != null)
+                {
+                    <div class="modal fade show d-block" tabindex="-1" style="background:rgba(0,0,0,0.5);">
+                        <div class="modal-dialog modal-lg modal-dialog-centered">
+                            <div class="modal-content border-0 shadow-lg rounded-4">
+                                <div class="modal-header border-0 rounded-top-4 text-white" style="background:linear-gradient(135deg,#1a1a2e,#16213e);">
+                                    <h5 class="modal-title"><i class="bi bi-briefcase me-2"></i>@_selectedJob.Title</h5>
+                                    <button type="button" class="btn-close btn-close-white" @onclick="CloseJobDetail"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <!-- Key Info Row -->
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3 pb-3 border-bottom">
+                                        <span class="badge bg-light text-dark rounded-pill px-3 py-2 fs-6"><i class="bi bi-building me-1"></i>@_selectedJob.Company</span>
+                                        @if (!string.IsNullOrEmpty(_selectedJob.Location))
+                                        {
+                                            <span class="badge bg-light text-dark rounded-pill px-3 py-2 fs-6"><i class="bi bi-geo-alt me-1"></i>@_selectedJob.Location</span>
+                                        }
+                                        @if (!string.IsNullOrEmpty(_selectedJob.WorkspaceType))
+                                        {
+                                            <span class="badge rounded-pill px-3 py-2 fs-6 @(_selectedJob.WorkspaceType == "remote" ? "bg-success" : _selectedJob.WorkspaceType == "onsite" ? "bg-secondary" : "bg-info")">
+                                                @if (_selectedJob.WorkspaceType == "remote") { <i class="bi bi-wifi me-1"></i><span>Remote</span> }
+                                                else if (_selectedJob.WorkspaceType == "onsite") { <i class="bi bi-building me-1"></i><span>On-site</span> }
+                                                else { <i class="bi bi-arrow-left-right me-1"></i><span>Hybrid</span> }
+                                            </span>
+                                        }
+                                        <span class="badge rounded-pill px-3 py-2 fs-6 @(_selectedJob.Status switch { "found" => "bg-primary", "applied" => "bg-info", "interview" => "bg-warning text-dark", "offer" => "bg-success", _ => "bg-secondary" })">
+                                            @_selectedJob.Status
+                                        </span>
+                                        <span class="text-muted small ms-auto"><i class="bi bi-clock me-1"></i>Found @_selectedJob.FoundAt.ToLocalTime().ToString("MMM dd, yyyy")</span>
+                                    </div>
+
+                                    <!-- Description / Notes Section -->
+                                    @if (!string.IsNullOrEmpty(_selectedJob.Notes))
+                                    {
+                                        var isScoreNote = _selectedJob.Notes.StartsWith("Relevance score:") || _selectedJob.Notes.StartsWith("Tavily score:");
+                                        var scoreValue = isScoreNote ? _selectedJob.Notes.Split(':').Last().Trim() : null;
+                                        <div class="bg-light rounded-3 p-3 mb-3">
+                                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                                <small class="text-muted fw-semibold"><i class="bi bi-card-text me-1"></i>Notes</small>
+                                                @if (isScoreNote)
+                                                {
+                                                    <span class="badge bg-primary rounded-pill">Score: @scoreValue</span>
+                                                }
+                                            </div>
+                                            @if (isScoreNote)
+                                            {
+                                                <p class="mb-0 mt-1 text-muted fst-italic">Auto-scored from search results.</p>
+                                            }
+                                            else
+                                            {
+                                                <p class="mb-0 mt-1">@_selectedJob.Notes</p>
+                                            }
+                                        </div>
+                                    }
+
+                                    <!-- Quick Actions -->
+                                    <div class="row g-2 mb-3">
+                                        @if (!string.IsNullOrEmpty(_selectedJob.Url))
+                                        {
+                                            <div class="col-auto">
+                                                <a href="@_selectedJob.Url" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary rounded-pill px-3">
+                                                    <i class="bi bi-box-arrow-up-right me-1"></i>View Job Posting
+                                                </a>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <!-- Status Update -->
+                                    <div class="bg-light rounded-3 p-3">
+                                        <label class="form-label fw-semibold mb-2"><i class="bi bi-arrow-right-circle me-1"></i>Move to:</label>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <select class="form-select rounded-pill" style="max-width:250px;" @bind="_newStatus" @bind:event="onchange">
+                                                <option value="found">Found</option>
+                                                <option value="applied">Applied</option>
+                                                <option value="interview">Interview</option>
+                                                <option value="offer">Offer</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="modal-footer border-0">
+                                    <button class="btn btn-outline-danger rounded-pill px-3" @onclick="DeleteJob"><i class="bi bi-trash me-1"></i>Delete</button>
+                                    <button class="btn btn-secondary rounded-pill px-3" @onclick="CloseJobDetail">Cancel</button>
+                                    <button class="btn btn-primary rounded-pill px-4" @onclick="UpdateJobStatus"><i class="bi bi-check-lg me-1"></i>Save</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+                break;
+
+            case "config":
+                <div class="row">
+                    <div class="col-lg-8 mx-auto">
+                        <div class="card border-0 shadow-sm rounded-4">
+                            <div class="card-header bg-transparent border-0 pt-4 px-4">
+                                <h5 class="mb-0"><i class="bi bi-sliders me-2"></i>Search Configuration</h5>
+                            </div>
+                            <div class="card-body px-4 pb-4">
+                                <EditForm Model="@_configForm" OnValidSubmit="@SaveConfig">
+                                    <DataAnnotationsValidator />
+
+                                    <div class="mb-3">
+                                        <label class="form-label fw-semibold">Job Title</label>
+                                        <input type="text" class="form-control" @bind="_configForm.JobTitle"
+                                               placeholder="e.g., Senior Software Engineer" />
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label fw-semibold">Workspace Type</label>
+                                        <div class="d-flex gap-3 flex-wrap">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgRemote"
+                                                       checked="@_configWsRemote"
+                                                       @onchange="e => _configWsRemote = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgRemote">Remote</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgOnsite"
+                                                       checked="@_configWsOnsite"
+                                                       @onchange="e => _configWsOnsite = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgOnsite">On-site</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgHybrid"
+                                                       checked="@_configWsHybrid"
+                                                       @onchange="e => _configWsHybrid = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgHybrid">Hybrid</label>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label fw-semibold">Countries</label>
+                                        <input type="text" class="form-control rounded-pill mb-2" @bind="_countrySearch" @bind:event="oninput"
+                                               placeholder="🔍 Type to filter countries..." />
+                                        <div class="d-flex flex-wrap gap-1 mb-2" style="max-height:200px;overflow-y:auto;">
+                                            @{
+                                                var filtered = string.IsNullOrWhiteSpace(_countrySearch)
+                                                    ? _allCountries.Where(c => _configFormCountriesSet.Contains(c.Code)).ToList()
+                                                    : _allCountries.Where(c => c.Name.Contains(_countrySearch, StringComparison.OrdinalIgnoreCase)
+                                                                           || c.Code.Contains(_countrySearch, StringComparison.OrdinalIgnoreCase)).ToList();
+                                            }
+                                            @foreach (var c in filtered)
+                                            {
+                                                var code = c.Code;
+                                                var isSelected = _configFormCountriesSet.Contains(code);
+                                                <span class="badge border @(isSelected ? "text-white" : "bg-light text-dark") rounded-pill px-3 py-2 country-badge"
+                                                      role="button"
+                                                      style="cursor:pointer;font-size:0.8rem;@(isSelected ? "background-color:#0d6efd !important;border-color:#0d6efd !important;" : "")"
+                                                      @onclick="() => ToggleConfigCountry(code)">
+                                                    @c.Emoji @c.Name
+                                                </span>
+                                            }
+                                            @if (filtered.Count == 0)
+                                            {
+                                                <span class="text-muted small py-2">No countries match "@_countrySearch"</span>
+                                            }
+                                        </div>
+                                        <small class="form-text text-muted">
+                                            @_configFormCountriesSet.Count selected — type to filter, click to toggle.
+                                        </small>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label fw-semibold">Job Types</label>
+                                        <div class="d-flex gap-3 flex-wrap">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgFT"
+                                                       checked="@_configJobTypeFullTime"
+                                                       @onchange="e => _configJobTypeFullTime = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgFT">Full Time</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgPT"
+                                                       checked="@_configJobTypePartTime"
+                                                       @onchange="e => _configJobTypePartTime = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgPT">Part Time</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgCT"
+                                                       checked="@_configJobTypeContractor"
+                                                       @onchange="e => _configJobTypeContractor = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgCT">Contractor</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgIN"
+                                                       checked="@_configJobTypeInternship"
+                                                       @onchange="e => _configJobTypeInternship = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgIN">Internship</label>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label fw-semibold">Search Methods</label>
+                                        <div class="d-flex gap-3 flex-wrap">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgKW"
+                                                       checked="@_configSearchKeywords"
+                                                       @onchange="e => _configSearchKeywords = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgKW">Keywords</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgFV"
+                                                       checked="@_configSearchFavorites"
+                                                       @onchange="e => _configSearchFavorites = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgFV">Favorites</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="cfgAP"
+                                                       checked="@_configSearchApplied"
+                                                       @onchange="e => _configSearchApplied = (bool)(e.Value ?? false)" />
+                                                <label class="form-check-label" for="cfgAP">Applied</label>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <button type="submit" class="btn btn-primary rounded-pill px-4" disabled="@_configSaving">
+                                        @if (_configSaving)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1"></span>
+                                        }
+                                        <i class="bi bi-check-lg me-1"></i> Save Configuration
+                                    </button>
+
+                                    @if (!string.IsNullOrEmpty(_configMessage))
+                                    {
+                                        <div class="alert alert-success rounded-3 border-0 mt-3">@_configMessage</div>
+                                    }
+                                    @if (!string.IsNullOrEmpty(_configError))
+                                    {
+                                        <div class="alert alert-danger rounded-3 border-0 mt-3">@_configError</div>
+                                    }
+                                </EditForm>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                break;
+
+            case "help":
+                <div class="row">
+                    <div class="col-lg-10 mx-auto">
+                        <!-- What is Job Agent -->
+                        <div class="card border-0 shadow-sm rounded-4 mb-4">
+                            <div class="card-body p-4">
+                                <h4 class="fw-bold mb-3"><i class="bi bi-robot text-primary me-2"></i>What is Job Agent?</h4>
+                                <p class="text-muted">
+                                    Job Agent is your personal AI-powered job search assistant. It automatically searches for jobs on your behalf,
+                                    finds relevant positions based on your preferences, and presents them in an easy-to-use dashboard.
+                                    Think of it as having a dedicated recruiter working for you 24/7.
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- Flow Diagram -->
+                        <div class="card border-0 shadow-sm rounded-4 mb-4">
+                            <div class="card-body p-4">
+                                <h4 class="fw-bold mb-3"><i class="bi bi-arrow-repeat text-info me-2"></i>The Search Flow</h4>
+                                <div class="bg-light rounded-4 p-4 text-center">
+                                    <div class="d-flex flex-wrap justify-content-center align-items-center gap-3">
+                                        <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:130px;">
+                                            <div class="fs-2">⚙️</div>
+                                            <div class="small fw-semibold mt-1">You Configure</div>
+                                            <div class="small text-muted">Job title, location</div>
+                                        </div>
+                                        <div class="fs-4 text-muted">→</div>
+                                        <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:130px;">
+                                            <div class="fs-2">🔍</div>
+                                            <div class="small fw-semibold mt-1">Agent Searches</div>
+                                            <div class="small text-muted">Scans job boards</div>
+                                        </div>
+                                        <div class="fs-4 text-muted">→</div>
+                                        <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:130px;">
+                                            <div class="fs-2">📋</div>
+                                            <div class="small fw-semibold mt-1">Results Parsed</div>
+                                            <div class="small text-muted">Extracted for you</div>
+                                        </div>
+                                        <div class="fs-4 text-muted">→</div>
+                                        <div class="p-3 bg-white rounded-3 shadow-sm" style="min-width:130px;">
+                                            <div class="fs-2">📊</div>
+                                            <div class="small fw-semibold mt-1">Kanban Board</div>
+                                            <div class="small text-muted">Track progress</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- How to Configure -->
+                        <div class="card border-0 shadow-sm rounded-4 mb-4">
+                            <div class="card-body p-4">
+                                <h4 class="fw-bold mb-3"><i class="bi bi-sliders text-warning me-2"></i>How to Configure</h4>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <div class="bg-light rounded-4 p-3 h-100">
+                                            <h6 class="fw-semibold"><i class="bi bi-pencil-square me-1"></i> Job Title</h6>
+                                            <p class="small text-muted mb-0">Enter the exact job title. Be specific — <code>.NET Developer</code> works better than <code>developer</code>.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="bg-light rounded-4 p-3 h-100">
+                                            <h6 class="fw-semibold"><i class="bi bi-globe me-1"></i> Countries</h6>
+                                            <p class="small text-muted mb-0">Select where you want to work. Only selected countries are searched.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="bg-light rounded-4 p-3 h-100">
+                                            <h6 class="fw-semibold"><i class="bi bi-building me-1"></i> Workspace Type</h6>
+                                            <p class="small text-muted mb-0">Remote, On-site, or Hybrid. The agent filters by your choice.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="bg-light rounded-4 p-3 h-100">
+                                            <h6 class="fw-semibold"><i class="bi bi-clock me-1"></i> Job Type</h6>
+                                            <p class="small text-muted mb-0">Full Time, Part Time, Contractor, or Internship.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Dashboard Columns -->
+                        <div class="card border-0 shadow-sm rounded-4 mb-4">
+                            <div class="card-body p-4">
+                                <h4 class="fw-bold mb-3"><i class="bi bi-speedometer2 text-danger me-2"></i>Dashboard Columns</h4>
+                                <div class="row g-3">
+                                    <div class="col-md-3">
+                                        <div class="text-center p-3 bg-light rounded-4 h-100">
+                                            <div class="rounded-circle d-inline-flex align-items-center justify-content-center text-white mb-2" style="width:44px;height:44px;background:linear-gradient(135deg,#667eea,#764ba2);">
+                                                <i class="bi bi-search"></i>
+                                            </div>
+                                            <h6 class="fw-semibold small">Found</h6>
+                                            <p class="small text-muted mb-0">New jobs discovered by the agent.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <div class="text-center p-3 bg-light rounded-4 h-100">
+                                            <div class="rounded-circle d-inline-flex align-items-center justify-content-center text-white mb-2" style="width:44px;height:44px;background:linear-gradient(135deg,#4facfe,#00f2fe);">
+                                                <i class="bi bi-send"></i>
+                                            </div>
+                                            <h6 class="fw-semibold small">Applied</h6>
+                                            <p class="small text-muted mb-0">Jobs you've applied to. The agent learns from these.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <div class="text-center p-3 bg-light rounded-4 h-100">
+                                            <div class="rounded-circle d-inline-flex align-items-center justify-content-center text-white mb-2" style="width:44px;height:44px;background:linear-gradient(135deg,#f093fb,#f5576c);">
+                                                <i class="bi bi-people"></i>
+                                            </div>
+                                            <h6 class="fw-semibold small">Interview</h6>
+                                            <p class="small text-muted mb-0">Jobs with scheduled interviews.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <div class="text-center p-3 bg-light rounded-4 h-100">
+                                            <div class="rounded-circle d-inline-flex align-items-center justify-content-center text-white mb-2" style="width:44px;height:44px;background:linear-gradient(135deg,#43e97b,#38f9d7);">
+                                                <i class="bi bi-trophy"></i>
+                                            </div>
+                                            <h6 class="fw-semibold small">Offer</h6>
+                                            <p class="small text-muted mb-0">You got an offer!</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tips -->
+                        <div class="card border-0 shadow-sm rounded-4 mb-4">
+                            <div class="card-body p-4">
+                                <h4 class="fw-bold mb-3"><i class="bi bi-lightbulb text-warning me-2"></i>Tips</h4>
+                                <div class="row g-2">
+                                    <div class="col-md-6"><div class="d-flex gap-2"><span class="text-success">✓</span><div><strong>Be specific</strong><div class="small text-muted">Use exact job titles for best results</div></div></div></div>
+                                    <div class="col-md-6"><div class="d-flex gap-2"><span class="text-success">✓</span><div><strong>Drag & drop</strong><div class="small text-muted">Move jobs between columns to track progress</div></div></div></div>
+                                    <div class="col-md-6"><div class="d-flex gap-2"><span class="text-success">✓</span><div><strong>Agent learns</strong><div class="small text-muted">Applied jobs influence future searches</div></div></div></div>
+                                    <div class="col-md-6"><div class="d-flex gap-2"><span class="text-success">✓</span><div><strong>Save to search</strong><div class="small text-muted">Hit save to trigger an immediate search</div></div></div></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                break;
+
+            case "support":
+                <div class="row">
+                    <div class="col-lg-6 mx-auto">
+                        <div class="card border-0 shadow-sm rounded-4">
+                            <div class="card-header bg-transparent border-0 pt-4 px-4">
+                                <h5 class="mb-0"><i class="bi bi-headset me-2"></i> Support</h5>
+                            </div>
+                            <div class="card-body px-4 pb-4">
+                                <p class="text-muted">Need help? Contact us using one of the methods below.</p>
+                                <div class="list-group list-group-flush rounded-3">
+                                    <a href="mailto:support@agenticplatform.one" class="list-group-item list-group-item-action border-0 rounded-3 mb-1 shadow-sm">
+                                        <i class="bi bi-envelope me-2"></i> support@agenticplatform.one
+                                    </a>
+                                    <a href="@($"/help?userId={_userId}")" class="list-group-item list-group-item-action border-0 rounded-3 shadow-sm">
+                                        <i class="bi bi-book me-2"></i> How It Works
+                                    </a>
+                                </div>
+                            </div>
+                            <div class="card-footer bg-transparent border-0 text-center pt-0 pb-4">
+                                <button class="btn btn-outline-danger rounded-pill px-4" @onclick="ShowUnsubscribe">
+                                    <i class="bi bi-trash3 me-2"></i> Unsubscribe &amp; Delete Account
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Unsubscribe Confirmation Modal -->
+                @if (_showUnsubscribeModal)
+                {
+                    <div class="modal fade show d-block" tabindex="-1" style="background:rgba(0,0,0,0.5);">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content border-0 shadow-lg rounded-4">
+                                <div class="modal-header border-0 rounded-top-4 text-white" style="background:linear-gradient(135deg,#dc3545,#b02a37);">
+                                    <h5 class="modal-title"><i class="bi bi-exclamation-triangle me-2"></i>Unsubscribe</h5>
+                                    <button type="button" class="btn-close btn-close-white" @onclick="() => _showUnsubscribeModal = false"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <p class="fw-semibold text-danger">This will permanently delete:</p>
+                                    <ul class="mb-3">
+                                        <li>Your user profile and login</li>
+                                        <li>All AI agent settings and configuration</li>
+                                        <li>All your saved jobs and search history</li>
+                                        <li>Your agent's .md files and workspace data</li>
+                                        <li>Any scheduled payments or subscriptions</li>
+                                    </ul>
+                                    <p class="mb-0 text-muted small">This action cannot be undone. Are you sure you want to continue?</p>
+                                    @if (!string.IsNullOrEmpty(_unsubscribeMessage))
+                                    {
+                                        <div class="alert @(_unsubscribeError ? "alert-danger" : "alert-success") rounded-3 border-0 mt-3 mb-0">@_unsubscribeMessage</div>
+                                    }
+                                </div>
+                                <div class="modal-footer border-0">
+                                    <button class="btn btn-secondary rounded-pill px-3" @onclick="() => _showUnsubscribeModal = false" disabled="@_unsubscribing">Cancel</button>
+                                    <button class="btn btn-danger rounded-pill px-4" disabled="@_unsubscribing" @onclick="ConfirmUnsubscribe">
+                                        @if (_unsubscribing)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1"></span>
+                                        }
+                                        <i class="bi bi-check-lg me-1"></i> Yes, Delete Everything
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+                break;
+        }
+        }
+
+    <!-- Agent Terminal Panel -->
+    @if (!_billingBlocked && !_isLoading && _activeTab == "jobs")
+    {
+        <div class="agent-terminal">
+            <div class="agent-terminal-header @(_terminalCollapsed ? "" : "rounded-top")" @onclick="ToggleTerminal">
+                <i class="bi bi-terminal me-1"></i> Agent Terminal
+                <span class="ms-1 small">@(_agentIsActive ? "🟢" : "⚪")</span>
+                <span class="ms-auto">
+                    <i class="bi @(_terminalCollapsed ? "bi-chevron-up" : "bi-chevron-down")"></i>
+                </span>
+            </div>
+            @if (!_terminalCollapsed)
+            {
+                <div class="agent-terminal-body">
+                    <div class="agent-terminal-output" @ref="_terminalContainer">
+                        @if (_terminalLogs.Count == 0)
+                        {
+                            <div class="terminal-waiting small p-2">Waiting for agent activity...</div>
+                        }
+                        @foreach (var log in _terminalLogs.ToList())
+                        {
+                            @if (!_isAdmin && log.Message.StartsWith("📝 Query:"))
+                            {
+                                continue;
+                            }
+                            <div class="terminal-line @("terminal-" + log.Level)">
+                                <span class="terminal-time">@log.Timestamp.ToLocalTime().ToString("HH:mm:ss")</span>
+                                <span class="terminal-msg">@log.Message</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<style>
+    /* Dashboard page transitions */
+    .dashboard-page .card {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .dashboard-page .card:hover {
+        transform: translateY(-2px);
+    }
+
+    /* Kanban cards */
+    .kanban-card {
+        cursor: grab;
+        user-select: none;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        background: #fff;
+    }
+    .kanban-card:hover {
+        transform: translateY(-1px) !important;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.12) !important;
+    }
+    .kanban-card:active {
+        cursor: grabbing;
+        transform: rotate(2deg) scale(1.02) !important;
+        box-shadow: 0 8px 25px rgba(0,0,0,0.2) !important;
+    }
+    .kanban-column {
+        transition: background-color 0.2s ease;
+        background: #f8f9fa;
+    }
+    .kanban-drag-over {
+        background-color: rgba(13, 110, 253, 0.08) !important;
+        outline: 2px dashed #0d6efd;
+        outline-offset: -2px;
+    }
+
+    /* Nav pills */
+    .nav-pills .nav-link {
+        transition: all 0.2s ease;
+    }
+    .nav-pills .nav-link.active {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        border: none;
+        box-shadow: 0 2px 8px rgba(102,126,234,0.4);
+    }
+    .nav-pills .nav-link:not(.active):hover {
+        background: rgba(102,126,234,0.08);
+    }
+
+    /* Agent Terminal */
+    .agent-terminal {
+        position: fixed;
+        bottom: 16px;
+        right: 16px;
+        width: 577px;
+        max-height: 320px;
+        z-index: 1080;
+        border-radius: 12px;
+        box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        background: rgba(30,30,30,0.95);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: #d4d4d4;
+        font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+        font-size: 12px;
+        overflow: hidden;
+    }
+    .agent-terminal-header {
+        background: rgba(45,45,45,0.9);
+        padding: 8px 14px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        border-radius: 12px 12px 0 0;
+        user-select: none;
+        font-size: 13px;
+        border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .agent-terminal-header.rounded-top {
+        border-radius: 12px;
+    }
+    .agent-terminal-body {
+        max-height: 260px;
+        overflow-y: auto;
+    }
+    .agent-terminal-body::-webkit-scrollbar {
+        width: 4px;
+    }
+    .agent-terminal-body::-webkit-scrollbar-thumb {
+        background: #555;
+        border-radius: 2px;
+    }
+    .agent-terminal-output {
+        padding: 6px 10px;
+        min-height: 40px;
+        max-height: 258px;
+        overflow-y: auto;
+    }
+    .terminal-line {
+        padding: 2px 0;
+        white-space: pre-wrap;
+        word-break: break-all;
+        line-height: 1.4;
+    }
+    .terminal-time {
+        color: #6a9955;
+        margin-right: 8px;
+        user-select: none;
+    }
+    .terminal-info .terminal-msg { color: #9cdcfe; }
+    .terminal-action .terminal-msg { color: #dcdcaa; }
+    .terminal-result .terminal-msg { color: #4ec9b0; }
+    .terminal-error .terminal-msg { color: #f48771; font-weight: bold; }
+    .terminal-waiting { color: #888; font-style: italic; }
+
+    /* Mobile: make agent-terminal flexible */
+    @@media (max-width: 767.98px) {
+        .agent-terminal {
+            bottom: 0;
+            right: 0;
+            left: 0;
+            width: 100%;
+            border-radius: 12px 12px 0 0;
+            max-height: 40vh;
+        }
+        .agent-terminal-header {
+            border-radius: 12px 12px 0 0;
+        }
+        .agent-terminal-header.rounded-top {
+            border-radius: 12px;
+        }
+        .agent-terminal-body {
+            max-height: calc(40vh - 40px);
+        }
+        .agent-terminal-output {
+            max-height: calc(40vh - 48px);
+        }
+    }
+
+    /* Country badges */
+    .country-badge {
+        transition: all 0.15s ease;
+        user-select: none;
+    }
+    .country-badge:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    }
+
+    /* Batch Delete Floating Button */
+    .batch-delete-btn {
+        position: fixed;
+        bottom: 80px;
+        right: 24px;
+        z-index: 9998;
+        padding: 12px 20px;
+        background: linear-gradient(135deg, #dc3545, #b02a37);
+        color: #fff;
+        font-weight: 600;
+        font-size: 0.9rem;
+        border: none;
+        border-radius: 50px;
+        cursor: pointer;
+        box-shadow: 0 4px 16px rgba(220, 53, 69, 0.4);
+        transition: all 0.2s ease;
+        display: flex;
+        align-items: center;
+    }
+    .batch-delete-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 24px rgba(220, 53, 69, 0.6);
+        background: linear-gradient(135deg, #c82333, #a71d2a);
+    }
+
+    /* Drag-to-Delete Zone */
+    .delete-zone {
+        position: fixed;
+        bottom: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 9999;
+        width: 320px;
+        padding: 16px 24px;
+        background: linear-gradient(135deg, #dc3545, #b02a37);
+        color: #fff;
+        font-weight: 700;
+        font-size: 1rem;
+        text-align: center;
+        border-radius: 16px 16px 0 0;
+        cursor: crosshair;
+        box-shadow: 0 -4px 24px rgba(220, 53, 69, 0.4);
+        animation: deleteZonePulse 1.5s ease-in-out infinite;
+        transition: all 0.2s ease;
+    }
+    .delete-zone:hover {
+        background: linear-gradient(135deg, #c82333, #a71d2a);
+        box-shadow: 0 -6px 32px rgba(220, 53, 69, 0.6);
+        transform: translateX(-50%) scale(1.05);
+    }
+    @@keyframes deleteZonePulse {
+        0%, 100% { box-shadow: 0 -4px 24px rgba(220, 53, 69, 0.4); }
+        50% { box-shadow: 0 -4px 40px rgba(220, 53, 69, 0.7); }
+    }
+</style>
+
+@code {
+    private Guid _userId = Guid.Empty;
+    private bool _billingBlocked;
+    private bool _isLoading = true;
+    private string _activeTab = "jobs";
+
+    // Kanban
+    private KanbanVm? _kanban;
+    private JobVm? _selectedJob;
+    private string _newStatus = "applied";
+
+    // Config
+    private LandingConfigForm _configForm = new();
+    private HashSet<string> _configFormCountriesSet = new(StringComparer.OrdinalIgnoreCase);
+    private string _countrySearch = string.Empty;
+    private bool _configJobTypeFullTime = true;
+    private bool _configJobTypePartTime;
+    private bool _configJobTypeContractor;
+    private bool _configJobTypeInternship;
+    private bool _configWsRemote = true;
+    private bool _configWsOnsite;
+    private bool _configWsHybrid;
+    private bool _configSearchKeywords = true;
+    private bool _configSearchFavorites;
+    private bool _configSearchApplied;
+    private bool _configSaving;
+    private string? _configMessage;
+        private string? _configError;
+
+        // Agent
+    private bool _agentIsActive;
+    private bool _agentToggling;
+    private string? _userEmail;
+    private string? _userDisplayName;
+
+    // Drag & Drop
+    private Guid _dragJobId = Guid.Empty;
+    private string? _dragOverColumn;
+    private bool _isDragging;
+
+    // Multi-select
+    private HashSet<Guid> _selectedJobIds = new();
+    private HashSet<string> _columnsWithSelection = new(StringComparer.OrdinalIgnoreCase);
+
+    // Countries
+    private static readonly List<CountryInfo> _allCountries = new()
+    {
+        new("AF", "🇦🇫", "Afghanistan"), new("AL", "🇦🇱", "Albania"), new("DZ", "🇩🇿", "Algeria"),
+        new("AD", "🇦🇩", "Andorra"), new("AO", "🇦🇴", "Angola"), new("AG", "🇦🇬", "Antigua & Barbuda"),
+        new("AR", "🇦🇷", "Argentina"), new("AM", "🇦🇲", "Armenia"), new("AU", "🇦🇺", "Australia"),
+        new("AT", "🇦🇹", "Austria"), new("AZ", "🇦🇿", "Azerbaijan"), new("BS", "🇧🇸", "Bahamas"),
+        new("BH", "🇧🇭", "Bahrain"), new("BD", "🇧🇩", "Bangladesh"), new("BB", "🇧🇧", "Barbados"),
+        new("BY", "🇧🇾", "Belarus"), new("BE", "🇧🇪", "Belgium"), new("BZ", "🇧🇿", "Belize"),
+        new("BJ", "🇧🇯", "Benin"), new("BT", "🇧🇹", "Bhutan"), new("BO", "🇧🇴", "Bolivia"),
+        new("BA", "🇧🇦", "Bosnia & Herzegovina"), new("BW", "🇧🇼", "Botswana"), new("BR", "🇧🇷", "Brazil"),
+        new("BN", "🇧🇳", "Brunei"), new("BG", "🇧🇬", "Bulgaria"), new("BF", "🇧🇫", "Burkina Faso"),
+        new("BI", "🇧🇮", "Burundi"), new("KH", "🇰🇭", "Cambodia"), new("CM", "🇨🇲", "Cameroon"),
+        new("CA", "🇨🇦", "Canada"), new("CV", "🇨🇻", "Cape Verde"), new("CF", "🇨🇫", "Central African Republic"),
+        new("TD", "🇹🇩", "Chad"), new("CL", "🇨🇱", "Chile"), new("CN", "🇨🇳", "China"),
+        new("CO", "🇨🇴", "Colombia"), new("KM", "🇰🇲", "Comoros"), new("CG", "🇨🇬", "Congo"),
+        new("CR", "🇨🇷", "Costa Rica"), new("CI", "🇨🇮", "Côte d'Ivoire"), new("HR", "🇭🇷", "Croatia"),
+        new("CU", "🇨🇺", "Cuba"), new("CY", "🇨🇾", "Cyprus"), new("CZ", "🇨🇿", "Czech Republic"),
+        new("DK", "🇩🇰", "Denmark"), new("DJ", "🇩🇯", "Djibouti"), new("DM", "🇩🇲", "Dominica"),
+        new("DO", "🇩🇴", "Dominican Republic"), new("EC", "🇪🇨", "Ecuador"), new("EG", "🇪🇬", "Egypt"),
+        new("SV", "🇸🇻", "El Salvador"), new("GQ", "🇬🇶", "Equatorial Guinea"), new("ER", "🇪🇷", "Eritrea"),
+        new("EE", "🇪🇪", "Estonia"), new("SZ", "🇸🇿", "Eswatini"), new("ET", "🇪🇹", "Ethiopia"),
+        new("FJ", "🇫🇯", "Fiji"), new("FI", "🇫🇮", "Finland"), new("FR", "🇫🇷", "France"),
+        new("GA", "🇬🇦", "Gabon"), new("GM", "🇬🇲", "Gambia"), new("GE", "🇬🇪", "Georgia"),
+        new("DE", "🇩🇪", "Germany"), new("GH", "🇬🇭", "Ghana"), new("GR", "🇬🇷", "Greece"),
+        new("GD", "🇬🇩", "Grenada"), new("GT", "🇬🇹", "Guatemala"), new("GN", "🇬🇳", "Guinea"),
+        new("GW", "🇬🇼", "Guinea-Bissau"), new("GY", "🇬🇾", "Guyana"), new("HT", "🇭🇹", "Haiti"),
+        new("HN", "🇭🇳", "Honduras"), new("HU", "🇭🇺", "Hungary"), new("IS", "🇮🇸", "Iceland"),
+        new("IN", "🇮🇳", "India"), new("ID", "🇮🇩", "Indonesia"), new("IR", "🇮🇷", "Iran"),
+        new("IQ", "🇮🇶", "Iraq"), new("IE", "🇮🇪", "Ireland"), new("IL", "🇮🇱", "Israel"),
+        new("IT", "🇮🇹", "Italy"), new("JM", "🇯🇲", "Jamaica"), new("JP", "🇯🇵", "Japan"),
+        new("JO", "🇯🇴", "Jordan"), new("KZ", "🇰🇿", "Kazakhstan"), new("KE", "🇰🇪", "Kenya"),
+        new("KI", "🇰🇮", "Kiribati"), new("KW", "🇰🇼", "Kuwait"), new("KG", "🇰🇬", "Kyrgyzstan"),
+        new("LA", "🇱🇦", "Laos"), new("LV", "🇱🇻", "Latvia"), new("LB", "🇱🇧", "Lebanon"),
+        new("LS", "🇱🇸", "Lesotho"), new("LR", "🇱🇷", "Liberia"), new("LY", "🇱🇾", "Libya"),
+        new("LI", "🇱🇮", "Liechtenstein"), new("LT", "🇱🇹", "Lithuania"), new("LU", "🇱🇺", "Luxembourg"),
+        new("MG", "🇲🇬", "Madagascar"), new("MW", "🇲🇼", "Malawi"), new("MY", "🇲🇾", "Malaysia"),
+        new("MV", "🇲🇻", "Maldives"), new("ML", "🇲🇱", "Mali"), new("MT", "🇲🇹", "Malta"),
+        new("MH", "🇲🇭", "Marshall Islands"), new("MR", "🇲🇷", "Mauritania"), new("MU", "🇲🇺", "Mauritius"),
+        new("MX", "🇲🇽", "Mexico"), new("FM", "🇫🇲", "Micronesia"), new("MD", "🇲🇩", "Moldova"),
+        new("MC", "🇲🇨", "Monaco"), new("MN", "🇲🇳", "Mongolia"), new("ME", "🇲🇪", "Montenegro"),
+        new("MA", "🇲🇦", "Morocco"), new("MZ", "🇲🇿", "Mozambique"), new("MM", "🇲🇲", "Myanmar"),
+        new("NA", "🇳🇦", "Namibia"), new("NR", "🇳🇷", "Nauru"), new("NP", "🇳🇵", "Nepal"),
+        new("NL", "🇳🇱", "Netherlands"), new("NZ", "🇳🇿", "New Zealand"), new("NI", "🇳🇮", "Nicaragua"),
+        new("NE", "🇳🇪", "Niger"), new("NG", "🇳🇬", "Nigeria"), new("KP", "🇰🇵", "North Korea"),
+        new("MK", "🇲🇰", "North Macedonia"), new("NO", "🇳🇴", "Norway"), new("OM", "🇴🇲", "Oman"),
+        new("PK", "🇵🇰", "Pakistan"), new("PW", "🇵🇼", "Palau"), new("PS", "🇵🇸", "Palestine"),
+        new("PA", "🇵🇦", "Panama"), new("PG", "🇵🇬", "Papua New Guinea"), new("PY", "🇵🇾", "Paraguay"),
+        new("PE", "🇵🇪", "Peru"), new("PH", "🇵🇭", "Philippines"), new("PL", "🇵🇱", "Poland"),
+        new("PT", "🇵🇹", "Portugal"), new("QA", "🇶🇦", "Qatar"), new("RO", "🇷🇴", "Romania"),
+        new("RU", "🇷🇺", "Russia"), new("RW", "🇷🇼", "Rwanda"), new("KN", "🇰🇳", "Saint Kitts & Nevis"),
+        new("LC", "🇱🇨", "Saint Lucia"), new("VC", "🇻🇨", "Saint Vincent & the Grenadines"),
+        new("WS", "🇼🇸", "Samoa"), new("SM", "🇸🇲", "San Marino"), new("ST", "🇸🇹", "Sao Tome & Principe"),
+        new("SA", "🇸🇦", "Saudi Arabia"), new("SN", "🇸🇳", "Senegal"), new("RS", "🇷🇸", "Serbia"),
+        new("SC", "🇸🇨", "Seychelles"), new("SL", "🇸🇱", "Sierra Leone"), new("SG", "🇸🇬", "Singapore"),
+        new("SK", "🇸🇰", "Slovakia"), new("SI", "🇸🇮", "Slovenia"), new("SB", "🇸🇧", "Solomon Islands"),
+        new("SO", "🇸🇴", "Somalia"), new("ZA", "🇿🇦", "South Africa"), new("KR", "🇰🇷", "South Korea"),
+        new("SS", "🇸🇸", "South Sudan"), new("ES", "🇪🇸", "Spain"), new("LK", "🇱🇰", "Sri Lanka"),
+        new("SD", "🇸🇩", "Sudan"), new("SR", "🇸🇷", "Suriname"), new("SE", "🇸🇪", "Sweden"),
+        new("CH", "🇨🇭", "Switzerland"), new("SY", "🇸🇾", "Syria"), new("TW", "🇹🇼", "Taiwan"),
+        new("TJ", "🇹🇯", "Tajikistan"), new("TZ", "🇹🇿", "Tanzania"), new("TH", "🇹🇭", "Thailand"),
+        new("TL", "🇹🇱", "Timor-Leste"), new("TG", "🇹🇬", "Togo"), new("TO", "🇹🇴", "Tonga"),
+        new("TT", "🇹🇹", "Trinidad & Tobago"), new("TN", "🇹🇳", "Tunisia"), new("TR", "🇹🇷", "Turkey"),
+        new("TM", "🇹🇲", "Turkmenistan"), new("TV", "🇹🇻", "Tuvalu"), new("UG", "🇺🇬", "Uganda"),
+        new("UA", "🇺🇦", "Ukraine"), new("AE", "🇦🇪", "United Arab Emirates"),
+        new("GB", "🇬🇧", "United Kingdom"), new("US", "🇺🇸", "United States"),
+        new("UY", "🇺🇾", "Uruguay"), new("UZ", "🇺🇿", "Uzbekistan"), new("VU", "🇻🇺", "Vanuatu"),
+        new("VA", "🇻🇦", "Vatican City"), new("VE", "🇻🇪", "Venezuela"), new("VN", "🇻🇳", "Vietnam"),
+        new("YE", "🇾🇪", "Yemen"), new("ZM", "🇿🇲", "Zambia"), new("ZW", "🇿🇼", "Zimbabwe"),
+    };
+
+    // Terminal & Polling
+    private bool _terminalCollapsed;
+    private int _latestLogId;
+    private List<TerminalLogVm> _terminalLogs = new();
+    private int _searchCount;
+    private ElementReference _terminalContainer;
+    private Timer? _pollTimer;
+    private Timer? _kanbanRefreshTimer;
+    private bool _isPollingDisabled;
+    private const int PollIntervalMs = 3000; // 3 seconds
+    private const int MaxSearchHistory = 3;
+
+    // Unsubscribe
+    private bool _showUnsubscribeModal;
+    private bool _unsubscribing;
+    private string? _unsubscribeMessage;
+    private bool _unsubscribeError;
+
+    // Admin
+    private bool _isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var qs = HttpUtility.ParseQueryString(uri.Query);
+
+        if (!Guid.TryParse(qs.Get("userId"), out _userId))
+        {
+            _billingBlocked = true;
+            _isLoading = false;
+            return;
+        }
+
+        _isAdmin = qs.Get("admin") == "1";
+
+        try
+        {
+            var billingUrl = $"{Navigation.BaseUri.TrimEnd('/')}/api/billing/user/{_userId}";
+            var billing = await Http.GetFromJsonAsync<BillingCheckVm>(billingUrl);
+            _billingBlocked = billing is null
+                || !billing.BillingEnabled
+                || !string.Equals(billing.BillingStatus, "active", StringComparison.OrdinalIgnoreCase)
+                || !billing.HasSuccessfulPayment;
+        }
+        catch
+        {
+            _billingBlocked = true;
+        }
+
+                if (!_billingBlocked)
+                {
+                    await LoadKanban();
+                    await LoadConfig();
+                    await LoadAgentStatus();
+                    await AutoStartAgentSearch();
+
+                    // If no jobs yet and agent is active, trigger a search now
+                    if (_agentIsActive && (_kanban?.Found?.Count ?? 0) == 0)
+                    {
+                        await TriggerSearchNow();
+                    }
+
+                    // Start polling
+                    _pollTimer = new Timer(async _ => await PollLogs(), null, PollIntervalMs, PollIntervalMs);
+                    _kanbanRefreshTimer = new Timer(async _ => await PollKanban(), null, PollIntervalMs, PollIntervalMs);
+                }
+
+                _isLoading = false;
+    }
+
+    private void SwitchTab(string tab)
+    {
+        _activeTab = tab;
+        if (tab == "jobs") _ = LoadKanban();
+        if (tab == "config") _ = LoadConfig();
+    }
+
+    // ---- Kanban ----
+
+    private async Task LoadKanban()
+    {
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobs/{_userId}/kanban";
+            _kanban = await Http.GetFromJsonAsync<KanbanVm>(url);
+        }
+        catch { }
+    }
+
+    // ---- Drag & Drop ----
+
+    private void HandleDragStart(DragEventArgs e, JobVm job)
+    {
+        _dragJobId = job.Id;
+        _isDragging = true;
+    }
+
+    private void HandleDragEnd()
+    {
+        _isDragging = false;
+        _dragJobId = Guid.Empty;
+        _dragOverColumn = null;
+    }
+
+    private void HandleDragLeave()
+    {
+        _dragOverColumn = null;
+    }
+
+    private async Task HandleDrop(DragEventArgs e, string targetStatus)
+    {
+        _dragOverColumn = null;
+        _isDragging = false;
+
+        if (_dragJobId == Guid.Empty)
+            return;
+
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobs/{_dragJobId}";
+            await Http.PutAsJsonAsync(url, new { Status = targetStatus });
+            await LoadKanban();
+        }
+        catch { }
+
+        _dragJobId = Guid.Empty;
+    }
+
+    private async Task HandleDropDelete(DragEventArgs e)
+    {
+        _isDragging = false;
+        _dragOverColumn = null;
+
+        if (_dragJobId == Guid.Empty)
+            return;
+
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobs/{_dragJobId}";
+            await Http.DeleteAsync(url);
+            await LoadKanban();
+        }
+        catch { }
+
+        _dragJobId = Guid.Empty;
+    }
+
+    // ---- Multi-Select & Batch Delete ----
+
+    private bool IsColumnAllSelected(List<JobVm>? jobs)
+    {
+        return jobs is not null && jobs.Count > 0 && jobs.All(j => _selectedJobIds.Contains(j.Id));
+    }
+
+    private void ToggleColumnSelection(string columnName, List<JobVm>? jobs, bool select)
+    {
+        if (jobs is null) return;
+        if (select)
+            _columnsWithSelection.Add(columnName);
+        else
+            _columnsWithSelection.Remove(columnName);
+
+        foreach (var job in jobs)
+        {
+            if (select)
+                _selectedJobIds.Add(job.Id);
+            else
+                _selectedJobIds.Remove(job.Id);
+        }
+    }
+
+    private void ToggleJobSelection(Guid jobId, bool isSelected)
+    {
+        if (isSelected)
+            _selectedJobIds.Add(jobId);
+        else
+            _selectedJobIds.Remove(jobId);
+    }
+
+    private async Task BatchDeleteSelected()
+    {
+        if (_selectedJobIds.Count == 0) return;
+
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobs/batch-delete";
+            await Http.PostAsJsonAsync(url, new { Ids = _selectedJobIds.ToList() });
+            _selectedJobIds.Clear();
+            await LoadKanban();
+        }
+        catch { }
+    }
+
+    private void ShowJobDetail(JobVm job)
+    {
+        _selectedJob = job;
+        _newStatus = job.Status;
+    }
+
+    private void CloseJobDetail()
+    {
+        _selectedJob = null;
+    }
+
+    private async Task UpdateJobStatus()
+    {
+        if (_selectedJob == null) return;
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobs/{_selectedJob.Id}";
+            await Http.PutAsJsonAsync(url, new { Status = _newStatus });
+            _selectedJob = null;
+            await LoadKanban();
+        }
+        catch { }
+    }
+
+    private async Task DeleteJob()
+    {
+        if (_selectedJob == null) return;
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobs/{_selectedJob.Id}";
+            await Http.DeleteAsync(url);
+            _selectedJob = null;
+            await LoadKanban();
+        }
+        catch { }
+    }
+
+    // ---- Config ----
+
+    private async Task LoadConfig()
+    {
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobpreferences/{_userId}";
+            var prefs = await Http.GetFromJsonAsync<JobPreferencesVm>(url);
+            if (prefs is not null)
+            {
+                _configForm.JobTitle = prefs.JobTitle;
+                _configForm.WorkspaceType = prefs.WorkspaceType;
+                _configFormCountriesSet = new HashSet<string>(
+                    prefs.Countries?.Select(c => c.ToUpperInvariant()) ?? Enumerable.Empty<string>(),
+                    StringComparer.OrdinalIgnoreCase);
+                _configForm.Countries = string.Join(", ", _configFormCountriesSet);
+                _configJobTypeFullTime = prefs.JobTypes?.Contains("full_time") ?? false;
+                _configJobTypePartTime = prefs.JobTypes?.Contains("part_time") ?? false;
+                _configJobTypeContractor = prefs.JobTypes?.Contains("contractor") ?? false;
+                _configJobTypeInternship = prefs.JobTypes?.Contains("internship") ?? false;
+                _configWsRemote = prefs.WorkspaceType?.Contains("remote") ?? false;
+                _configWsOnsite = prefs.WorkspaceType?.Contains("onsite") ?? false;
+                _configWsHybrid = prefs.WorkspaceType?.Contains("hybrid") ?? false;
+                _configSearchKeywords = prefs.SearchMethods?.Contains("keywords") ?? false;
+                _configSearchFavorites = prefs.SearchMethods?.Contains("favorites") ?? false;
+                _configSearchApplied = prefs.SearchMethods?.Contains("applied") ?? false;
+            }
+        }
+        catch { }
+    }
+
+    private async Task SaveConfig()
+    {
+        _configSaving = true;
+        _configMessage = null;
+        _configError = null;
+
+        try
+        {
+            var jobTypes = new List<string>();
+            if (_configJobTypeFullTime) jobTypes.Add("full_time");
+            if (_configJobTypePartTime) jobTypes.Add("part_time");
+            if (_configJobTypeContractor) jobTypes.Add("contractor");
+            if (_configJobTypeInternship) jobTypes.Add("internship");
+
+            var searchMethods = new List<string>();
+            if (_configSearchKeywords) searchMethods.Add("keywords");
+            if (_configSearchFavorites) searchMethods.Add("favorites");
+            if (_configSearchApplied) searchMethods.Add("applied");
+
+            var workspaceTypes = new List<string>();
+            if (_configWsRemote) workspaceTypes.Add("remote");
+            if (_configWsOnsite) workspaceTypes.Add("onsite");
+            if (_configWsHybrid) workspaceTypes.Add("hybrid");
+            var workspaceTypeStr = workspaceTypes.Count > 0 ? string.Join(",", workspaceTypes) : "remote";
+
+            var countries = _configFormCountriesSet.ToList();
+
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobpreferences";
+            var response = await Http.PostAsJsonAsync(url, new
+            {
+                UserId = _userId,
+                JobTitle = _configForm.JobTitle,
+                WorkspaceType = workspaceTypeStr,
+                Countries = countries,
+                JobTypes = jobTypes,
+                SearchMethods = searchMethods
+            });
+
+            if (response.IsSuccessStatusCode)
+            {
+                _configMessage = "Configuration saved successfully!";
+
+                // Trigger a search immediately after saving preferences
+                await TriggerSearchNow();
+            }
+            else
+                _configError = "Failed to save configuration.";
+        }
+        catch (Exception ex)
+        {
+            _configError = ex.Message;
+        }
+        finally
+        {
+            _configSaving = false;
+        }
+    }
+
+    private void ToggleConfigCountry(string code)
+    {
+        if (_configFormCountriesSet.Contains(code))
+            _configFormCountriesSet.Remove(code);
+        else
+            _configFormCountriesSet.Add(code);
+    }
+
+        // ---- Agent & Auth ----
+
+    private async Task LoadAgentStatus()
+    {
+        try
+        {
+            var statusUrl = $"{Navigation.BaseUri.TrimEnd('/')}/api/agentproxy/status/{_userId}";
+            var status = await Http.GetFromJsonAsync<AgentStatusVm>(statusUrl);
+            if (status is not null)
+            {
+                _agentIsActive = status.IsActive;
+            }
+
+            var userUrl = $"{Navigation.BaseUri.TrimEnd('/')}/api/billing/user/{_userId}";
+            var user = await Http.GetFromJsonAsync<UserInfoVm>(userUrl);
+            if (user is not null)
+            {
+                _userEmail = user.Email;
+                _userDisplayName = user.DisplayName;
+            }
+        }
+        catch { }
+    }
+
+    private async Task AutoStartAgentSearch()
+    {
+        try
+        {
+            // Check if agent is already active; if not, activate and start search
+            var statusUrl = $"{Navigation.BaseUri.TrimEnd('/')}/api/agentproxy/status/{_userId}";
+            var status = await Http.GetFromJsonAsync<AgentStatusVm>(statusUrl);
+
+            if (status is not null && !status.IsActive)
+            {
+                // Make sure JobPreferences exist before activating search
+                var prefsUrl = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobpreferences/{_userId}";
+                var prefs = await Http.GetFromJsonAsync<JobPreferencesVm>(prefsUrl);
+
+                if (prefs is not null && !string.IsNullOrWhiteSpace(prefs.JobTitle))
+                {
+                    // Activate agent
+                    await Http.PostAsJsonAsync(
+                        $"{Navigation.BaseUri.TrimEnd('/')}/api/agentproxy/toggle/{_userId}",
+                        new { Active = true });
+
+                    _agentIsActive = true;
+                }
+            }
+        }
+        catch { }
+    }
+
+    private async Task ToggleAgent(ChangeEventArgs e)
+    {
+        _agentToggling = true;
+        var newState = (bool)(e.Value ?? false);
+
+        try
+        {
+            var response = await Http.PostAsJsonAsync(
+                $"{Navigation.BaseUri.TrimEnd('/')}/api/agentproxy/toggle/{_userId}",
+                new { Active = newState });
+
+            if (response.IsSuccessStatusCode)
+            {
+                _agentIsActive = newState;
+            }
+        }
+        catch { }
+        finally
+        {
+            _agentToggling = false;
+        }
+    }
+
+    private void Logout()
+    {
+        Navigation.NavigateTo("/profile-creation?logout=1", forceLoad: true);
+    }
+
+    private void ShowUnsubscribe()
+    {
+        _showUnsubscribeModal = true;
+        _unsubscribeMessage = null;
+        _unsubscribeError = false;
+    }
+
+    private async Task ConfirmUnsubscribe()
+    {
+        _unsubscribing = true;
+        _unsubscribeMessage = null;
+        _unsubscribeError = false;
+
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/auth/user/{_userId}";
+            var response = await Http.DeleteAsync(url);
+
+            if (response.IsSuccessStatusCode)
+            {
+                _unsubscribeMessage = "Your account has been deleted. Redirecting...";
+                _unsubscribeError = false;
+                await Task.Delay(1500);
+                Navigation.NavigateTo("/profile-creation", forceLoad: true);
+            }
+            else
+            {
+                var error = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
+                _unsubscribeMessage = error?.GetValueOrDefault("error") ?? "Failed to delete account.";
+                _unsubscribeError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _unsubscribeMessage = ex.Message;
+            _unsubscribeError = true;
+        }
+        finally
+        {
+            _unsubscribing = false;
+        }
+    }
+
+    private async Task TriggerSearchNow()
+    {
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/agentproxy/search-now";
+            await Http.PostAsJsonAsync(url, new { UserId = _userId });
+        }
+        catch { /* best effort */ }
+    }
+
+        // ---- Terminal & Polling ----
+
+    private void ToggleTerminal()
+    {
+        _terminalCollapsed = !_terminalCollapsed;
+    }
+
+    private async Task PollLogs()
+    {
+        if (_isPollingDisabled) return;
+        try
+        {
+            var logUrl = $"{Navigation.BaseUri.TrimEnd('/')}/api/agentlog/{_userId}?sinceId={_latestLogId}";
+            var response = await Http.GetFromJsonAsync<LogPollResponse>(logUrl);
+
+            if (response is not null && response.Logs is not null)
+            {
+                // Check if a new search started — if so, track it and trim old data
+                foreach (var log in response.Logs)
+                {
+                    if (log.Message.Contains("🤖 Starting job search"))
+                    {
+                        _searchCount++;
+                    }
+                }
+
+                // If we've exceeded the max search history, clear old logs and reset
+                if (_searchCount > MaxSearchHistory)
+                {
+                    _terminalLogs.Clear();
+                    _searchCount = 1; // current search is the first of the new window
+                    _latestLogId = response.LatestId; // prevent re-fetching old data
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+
+                foreach (var log in response.Logs)
+                {
+                    _terminalLogs.Add(log);
+                }
+                _latestLogId = response.LatestId;
+
+                if (response.Logs.Count > 0)
+                {
+                    await InvokeAsync(StateHasChanged);
+                    // Auto-scroll via JS
+                    try { await JS.InvokeVoidAsync("scrollElementBottom", _terminalContainer); } catch { }
+                }
+            }
+        }
+        catch
+        {
+            // Silently handle polling errors
+        }
+    }
+
+    private async Task PollKanban()
+    {
+        if (_isPollingDisabled) return;
+        try
+        {
+            var url = $"{Navigation.BaseUri.TrimEnd('/')}/api/jobs/{_userId}/kanban";
+            var kanban = await Http.GetFromJsonAsync<KanbanVm>(url);
+            if (kanban is not null)
+            {
+                // Only update if counts changed to avoid flicker
+                var oldCount = _kanban?.Found?.Count ?? 0;
+                var newCount = kanban.Found?.Count ?? 0;
+                if (oldCount != newCount)
+                {
+                    _kanban = kanban;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        _pollTimer?.Dispose();
+        _kanbanRefreshTimer?.Dispose();
+    }
+
+    // ---- Types ----
+
+    private class TerminalLogVm
+    {
+        public int Id { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public string Level { get; set; } = "info";
+        public DateTime Timestamp { get; set; }
+    }
+
+    private class LogPollResponse
+    {
+        public List<TerminalLogVm> Logs { get; set; } = new();
+        public int LatestId { get; set; }
+    }
+
+    private class AgentStatusVm
+    {
+        public bool IsActive { get; set; }
+        public string? SearchParameters { get; set; }
+        public string? CronSchedule { get; set; }
+        public string? LastError { get; set; }
+    }
+
+    private class UserInfoVm
+    {
+        public string Email { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+    }
+
+    private class BillingCheckVm
+    {
+        public bool BillingEnabled { get; set; }
+        public string BillingStatus { get; set; } = string.Empty;
+        public bool HasSuccessfulPayment { get; set; }
+    }
+
+    private class LandingConfigForm
+    {
+        public string JobTitle { get; set; } = string.Empty;
+        public string WorkspaceType { get; set; } = "remote";
+        public string Countries { get; set; } = string.Empty;
+    }
+
+    private record CountryInfo(string Code, string Emoji, string Name);
+}

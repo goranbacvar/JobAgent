@@ -1,0 +1,98 @@
+@using Hermes.Core.Interfaces
+@inject IAgentOrchestrator Orchestrator
+@inject IJSRuntime JS
+
+<div class="chat-panel">
+    <h5><i class="bi bi-chat-dots"></i> Chat with Your Agent</h5>
+
+    <div class="chat-messages" @ref="_messagesContainer">
+        @foreach (var msg in _messages)
+        {
+            <div class="chat-message @(msg.IsUser ? "user" : "agent")">
+                <div class="message-bubble">
+                    <div class="message-sender">@(msg.IsUser ? "You" : "Agent")</div>
+                    <div class="message-text">@msg.Text</div>
+                    <small class="message-time">@msg.Timestamp.ToString("HH:mm")</small>
+                </div>
+            </div>
+        }
+
+        @if (_isThinking)
+        {
+            <div class="chat-message agent">
+                <div class="message-bubble thinking">
+                    <span class="spinner-grow spinner-grow-sm me-1"></span>
+                    <span class="spinner-grow spinner-grow-sm me-1"></span>
+                    <span class="spinner-grow spinner-grow-sm"></span>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="chat-input">
+        <div class="input-group">
+            <input @bind="_currentMessage" @bind:event="oninput"
+                   @onkeydown="HandleKeyDown"
+                   class="form-control" placeholder="Ask your agent something..."
+                   disabled="@_isThinking" />
+            <button class="btn btn-primary" @onclick="SendMessage" disabled="@(_isThinking || string.IsNullOrWhiteSpace(_currentMessage))">
+                <i class="bi bi-send"></i>
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid UserId { get; set; }
+
+    private List<ChatMessage> _messages = new();
+    private string _currentMessage = "";
+    private bool _isThinking;
+    private ElementReference _messagesContainer;
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(_currentMessage) || _isThinking) return;
+
+        var userMsg = _currentMessage.Trim();
+        _currentMessage = "";
+
+        _messages.Add(new ChatMessage { Text = userMsg, IsUser = true, Timestamp = DateTime.Now });
+        _isThinking = true;
+
+        try
+        {
+            var response = await Orchestrator.ProxyChatAsync(UserId, userMsg);
+            _messages.Add(new ChatMessage { Text = response, IsUser = false, Timestamp = DateTime.Now });
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new ChatMessage { Text = $"Error: {ex.Message}", IsUser = false, Timestamp = DateTime.Now });
+        }
+        finally
+        {
+            _isThinking = false;
+            await ScrollToBottom();
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            await SendMessage();
+        }
+    }
+
+    private async Task ScrollToBottom()
+    {
+        await JS.InvokeVoidAsync("scrollChatToBottom", _messagesContainer);
+    }
+
+    private class ChatMessage
+    {
+        public string Text { get; set; } = "";
+        public bool IsUser { get; set; }
+        public DateTime Timestamp { get; set; }
+    }
+}

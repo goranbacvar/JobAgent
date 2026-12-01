@@ -1,0 +1,75 @@
+@page "/"
+@using Hermes.Infrastructure.Persistence
+@using Microsoft.EntityFrameworkCore
+@inject AppDbContext DbContext
+@inject NavigationManager Navigation
+@inject ILogger<HomePage> Logger
+
+<PageTitle>Welcome — Job Agent</PageTitle>
+
+@if (_isLoading)
+{
+    <div class="text-center py-5" style="margin-top: 100px;">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+        <p class="mt-3 text-muted">Checking your profile...</p>
+    </div>
+}
+else if (_profileExists)
+{
+    <div class="text-center py-5" style="margin-top: 100px;">
+        <h2>Welcome back!</h2>
+        <p class="text-muted">Redirecting to chat...</p>
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Redirecting...</span>
+        </div>
+    </div>
+}
+else
+{
+    <!-- No profile exists, show redirect message -->
+    <div class="text-center py-5" style="margin-top: 100px;">
+        <h2>Welcome to Job Agent</h2>
+        <p class="text-muted mb-4">Let's get started by creating your AI agent profile.</p>
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Redirecting...</span>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _isLoading = true;
+    private bool _profileExists = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Check if any active profile exists
+            var profile = await DbContext.AgentProfiles
+                .OrderByDescending(p => p.UpdatedAt)
+                .FirstOrDefaultAsync(p => p.IsActive);
+
+            _profileExists = profile is not null;
+
+            if (_profileExists)
+            {
+                Navigation.NavigateTo("/chat");
+            }
+            else
+            {
+                Navigation.NavigateTo("/profile-creation");
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error checking profile");
+            Navigation.NavigateTo("/profile-creation");
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}

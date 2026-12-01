@@ -1,0 +1,200 @@
+@page "/billing-admin"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Billing Admin — Job Agent</PageTitle>
+
+<div class="billing-admin-page">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h2><i class="bi bi-credit-card-2-front"></i> Billing Admin</h2>
+            <p class="text-muted mb-0">Subscription status, payment history, and dunning overview.</p>
+        </div>
+        <button class="btn btn-primary" @onclick="RunBillingNow" disabled="@_loading">
+            <i class="bi bi-play-circle me-1"></i> Run Billing Now
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+
+    @if (_summary is not null)
+    {
+        <div class="row g-3 mb-4">
+            <div class="col-md-2"><div class="card"><div class="card-body"><small>Total Users</small><div class="h5">@_summary.TotalUsers</div></div></div></div>
+            <div class="col-md-2"><div class="card"><div class="card-body"><small>Active</small><div class="h5 text-success">@_summary.ActiveSubscriptions</div></div></div></div>
+            <div class="col-md-2"><div class="card"><div class="card-body"><small>Past Due</small><div class="h5 text-warning">@_summary.PastDueSubscriptions</div></div></div></div>
+            <div class="col-md-2"><div class="card"><div class="card-body"><small>Canceled</small><div class="h5 text-secondary">@_summary.CanceledSubscriptions</div></div></div></div>
+            <div class="col-md-2"><div class="card"><div class="card-body"><small>Paid</small><div class="h5 text-success">@_summary.SuccessfulPayments</div></div></div></div>
+            <div class="col-md-2"><div class="card"><div class="card-body"><small>Failed</small><div class="h5 text-danger">@_summary.FailedPayments</div></div></div></div>
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header">Subscriptions</div>
+        <div class="card-body table-responsive">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Email</th>
+                        <th>Status</th>
+                        <th>Enabled</th>
+                        <th>Amount</th>
+                        <th>Next Bill</th>
+                        <th>Failures</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var u in _users)
+                {
+                    <tr>
+                        <td>@u.DisplayName</td>
+                        <td>@u.Email</td>
+                        <td>@u.BillingStatus</td>
+                        <td>@u.BillingEnabled</td>
+                        <td>@(u.BillingAmountCents / 100) @u.BillingCurrency</td>
+                        <td>@(u.NextBillingDateUtc?.ToString("u") ?? "-")</td>
+                        <td>@u.BillingFailureCount</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Recent Payments</div>
+        <div class="card-body table-responsive">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>When (UTC)</th>
+                        <th>User</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                        <th>Intent</th>
+                        <th>Failure</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var p in _payments)
+                {
+                    <tr>
+                        <td>@p.ChargedAtUtc.ToString("u")</td>
+                        <td>@p.UserId</td>
+                        <td>@(p.AmountCents / 100) @p.Currency</td>
+                        <td>@p.Status</td>
+                        <td class="text-truncate" style="max-width:220px">@p.StripePaymentIntentId</td>
+                        <td class="text-truncate" style="max-width:220px">@p.FailureReason</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool _loading;
+    private string? _error;
+    private BillingSummaryVm? _summary;
+    private List<BillingUserVm> _users = new();
+    private List<BillingPaymentVm> _payments = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task RunBillingNow()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            await Http.PostAsync(ApiUrl("/api/billing/run-now"), content: null);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var data = await Http.GetFromJsonAsync<BillingOverviewResponseVm>(ApiUrl("/api/billing/admin/overview?take=200"));
+            if (data is not null)
+            {
+                _summary = data.Summary;
+                _users = data.Users;
+                _payments = data.RecentPayments;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private class BillingOverviewResponseVm
+    {
+        public BillingSummaryVm Summary { get; set; } = new();
+        public List<BillingUserVm> Users { get; set; } = new();
+        public List<BillingPaymentVm> RecentPayments { get; set; } = new();
+    }
+
+    private class BillingSummaryVm
+    {
+        public int TotalUsers { get; set; }
+        public int ActiveSubscriptions { get; set; }
+        public int PastDueSubscriptions { get; set; }
+        public int CanceledSubscriptions { get; set; }
+        public int SuccessfulPayments { get; set; }
+        public int FailedPayments { get; set; }
+    }
+
+    private class BillingUserVm
+    {
+        public Guid UserId { get; set; }
+        public string DisplayName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public bool BillingEnabled { get; set; }
+        public string BillingStatus { get; set; } = string.Empty;
+        public long BillingAmountCents { get; set; }
+        public string BillingCurrency { get; set; } = "usd";
+        public DateTime? NextBillingDateUtc { get; set; }
+        public int BillingFailureCount { get; set; }
+    }
+
+    private class BillingPaymentVm
+    {
+        public Guid UserId { get; set; }
+        public DateTime ChargedAtUtc { get; set; }
+        public long AmountCents { get; set; }
+        public string Currency { get; set; } = "usd";
+        public string Status { get; set; } = string.Empty;
+        public string? StripePaymentIntentId { get; set; }
+        public string? FailureReason { get; set; }
+    }
+
+    private string ApiUrl(string relative)
+    {
+        return Navigation.BaseUri.TrimEnd('/') + relative;
+    }
+}

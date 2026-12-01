@@ -1,0 +1,123 @@
+@using Hermes.Core.Entities
+@using Hermes.Core.Interfaces
+@inject IInsightRepository InsightRepo
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<div class="insight-card">
+    <div class="card-header">
+        <h5 class="card-title">
+            <i class="bi bi-lightbulb"></i> Latest Insights
+        </h5>
+        @if (UnreadCount > 0)
+        {
+            <span class="badge bg-primary rounded-pill">@UnreadCount new</span>
+        }
+    </div>
+
+    <div class="card-body">
+        @if (IsLoading)
+        {
+            <div class="d-flex justify-content-center py-4">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+        }
+        else if (!Insights.Any())
+        {
+            <div class="text-center text-muted py-4">
+                <i class="bi bi-inbox display-4"></i>
+                <p class="mt-2">No insights yet. Configure your agent to start searching.</p>
+            </div>
+        }
+        else
+        {
+            <div class="insight-list">
+                @foreach (var insight in Insights)
+                {
+                    <div class="insight-item @(insight.IsRead ? "" : "unread")" @onclick="() => OnInsightClick(insight)">
+                        <div class="insight-meta">
+                            <small class="text-muted">@insight.CapturedAt.ToString("MMM dd, HH:mm")</small>
+                            @if (!insight.IsRead)
+                            {
+                                <span class="dot"></span>
+                            }
+                        </div>
+                        <p class="insight-summary">@Truncate(insight.Summary, 200)</p>
+                        @if (!string.IsNullOrEmpty(insight.SearchQuery))
+                        {
+                            <small class="text-info">Query: @insight.SearchQuery</small>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    @if (Insights.Any())
+    {
+        <div class="card-footer text-center">
+            <button class="btn btn-sm btn-outline-primary" @onclick="LoadMore">
+                Load More
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid UserId { get; set; }
+
+    private List<AgentInsight> Insights { get; set; } = new();
+    private int UnreadCount;
+    private bool IsLoading = true;
+    private int _currentSkip;
+    private const int PageSize = 20;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInsights();
+    }
+
+    private async Task LoadInsights()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            Insights = (await InsightRepo.GetInsightsForUserAsync(UserId, _currentSkip, PageSize)).ToList();
+            UnreadCount = await InsightRepo.GetUnreadCountAsync(UserId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading insights: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadMore()
+    {
+        _currentSkip += PageSize;
+        var more = await InsightRepo.GetInsightsForUserAsync(UserId, _currentSkip, PageSize);
+        Insights.AddRange(more);
+    }
+
+    private async Task OnInsightClick(AgentInsight insight)
+    {
+        if (!insight.IsRead)
+        {
+            await InsightRepo.MarkAsReadAsync(insight.Id);
+            insight.IsRead = true;
+            UnreadCount = Math.Max(0, UnreadCount - 1);
+        }
+    }
+
+    private static string Truncate(string text, int maxLength) =>
+        text.Length <= maxLength ? text : text[..maxLength] + "...";
+
+    public void Dispose() { }
+}

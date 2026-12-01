@@ -1,0 +1,42 @@
+@page "/settings"
+@using Hermes.Web.Components.Settings
+
+<PageTitle>Settings — Job Agent</PageTitle>
+
+<div class="settings-page">
+    <div class="row mb-4">
+        <div class="col-12">
+            <h2><i class="bi bi-gear"></i> Agent Settings</h2>
+            <p class="text-muted">Configure your agent's search parameters, schedule, and AI model.</p>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-8">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <AgentSettings UserId="@_userId" />
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h6><i class="bi bi-question-circle"></i> Cron Help</h6>
+                    <table class="table table-sm small">
+                        <tr><td><code>*/30 * * * *</code></td><td>Every 30 min</td></tr>
+                        <tr><td><code>0 */2 * * *</code></td><td>Every 2 hours</td></tr>
+                        <tr><td><code>0 */4 * * *</code></td><td>Every 4 hours</td></tr>
+                        <tr><td><code>0 8 * * *</code></td><td>Daily at 8 AM</td></tr>
+                        <tr><td><code>0 8 * * 1</code></td><td>Monday 8 AM</td></tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private Guid _userId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+}

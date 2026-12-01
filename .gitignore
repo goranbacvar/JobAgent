@@ -1,0 +1,45 @@
+# Build
+bin/
+obj/
+*.user
+*.suo
+*.cache
+*.vs/
+
+# Workspaces (temporary agent execution folders)
+workspaces/
+src/Hermes.Web/workspaces/
+
+# Environment
+.env
+*.env.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Database
+*.mdf
+*.ldf
+*.bak
+*.db
+*.db-shm
+*.db-wal
+
+# Logs
+logs/
+*.log
+
+# NuGet
+packages/
+*.nupkg
+
+# Test results
+TestResults/
+coverage/
